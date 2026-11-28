@@ -283,16 +283,16 @@ Every component is pinned in [`versions.env`](versions.env):
 
 ```
 GATEWAY_IMAGE=ghcr.io/kawa-platform/kawa-gateway
-GATEWAY_VERSION=0.1.0-rc.3
+GATEWAY_VERSION=0.2.0-rc.2
 STUDIO_IMAGE=ghcr.io/kawa-platform/kawa-studio
-STUDIO_VERSION=0.1.0-rc.3
+STUDIO_VERSION=0.2.0-rc.1
 OPERATOR_IMAGE=ghcr.io/kawa-platform/kawa-operator
-OPERATOR_VERSION=0.1.0-rc.4
+OPERATOR_VERSION=0.2.0-rc.1
 OPERATOR_CHART=oci://ghcr.io/kawa-platform/charts/kawa-operator
 KAFKA_VERSION=4.3.1
 SCHEMA_REGISTRY_VERSION=8.0.0
 KAWA_CHART=oci://ghcr.io/kawa-platform/charts/kawa
-KAWA_CHART_VERSION=0.1.0-rc.6
+KAWA_CHART_VERSION=0.2.0-rc.1
 ```
 
 The operator runs on minikube only.
