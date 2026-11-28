@@ -131,9 +131,9 @@ topic: ## Create topic NAME (PARTITIONS=3, CONFIGS=k=v,...) as director, so gove
 	@$(COMPOSE) run --rm -e CLIENT=$(SEND_CLIENT) -e NAME=$(NAME) -e PARTITIONS=$(PARTITIONS) -e CONFIGS=$(CONFIGS) tools /bin/sh /demo/scripts/create-topic.sh
 
 .PHONY: avro
-avro: ## Produce Avro state vectors to navigation.raw, then read navigation.artemis as navigator
+avro: ## Produce Avro state vectors to navigation.raw, then read navigation.artemis (served as JSON) as navigator
 	@$(COMPOSE) run --rm avro /demo/scripts/produce-state-vectors.sh
-	@$(COMPOSE) run --rm avro /demo/scripts/consume-avro.sh
+	@$(MAKE) --no-print-directory consume CLIENT=navigator TOPIC=navigation.artemis GROUP=navigator.trajectory MAX=4
 
 ## Minikube
 .PHONY: k8s-up
@@ -185,9 +185,9 @@ k8s-topic: ## Create topic NAME through the gateway on minikube, so governance a
 	@$(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(SEND_CLIENT) NAME=$(NAME) PARTITIONS=$(PARTITIONS) CONFIGS=$(CONFIGS) /bin/sh /demo/scripts/create-topic.sh
 
 .PHONY: k8s-avro
-k8s-avro: ## Produce Avro state vectors, then read navigation.artemis as navigator, on minikube
+k8s-avro: ## Produce Avro state vectors, then read navigation.artemis (served as JSON) as navigator, on minikube
 	@$(KC) exec deploy/kawa-avro-tools -- /demo/scripts/produce-state-vectors.sh
-	@$(KC) exec deploy/kawa-avro-tools -- /demo/scripts/consume-avro.sh
+	@$(MAKE) --no-print-directory k8s-consume CLIENT=navigator TOPIC=navigation.artemis GROUP=navigator.trajectory MAX=4
 
 .PHONY: k8s-down
 k8s-down: ## Remove the demo from minikube

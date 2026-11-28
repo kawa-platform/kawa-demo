@@ -2,9 +2,11 @@
 # gateway's admin API and keeps the gateway in sync with them. This is what scripts/gateway-init.sh sets up
 # in the compose demo. k8s/up.sh applies it; to change mission control, edit it and kubectl apply it again.
 #
-#   Virtual topics  telemetry.alerts   -> telemetry.raw    value.severity in ["warning", "critical"]
+#   Virtual topics  telemetry.alerts   -> telemetry.raw    value.severity in ["warning", "critical"],
+#                                                          reshaped by CEL into a one-line alert
 #                   navigation.artemis -> navigation.raw   Avro decoded via the schema registry,
-#                                                          value.craft == "artemis-3"
+#                                                          value.craft == "artemis-3", served as JSON
+#                                                          without craft, groundStation as station
 #   SASL clients    spacecraft  the flight computer: streams telemetry and state vectors, and
 #                               receives the uplinked commands
 #                   director    the flight director: sees everything, uplinks commands, opens topics
@@ -12,8 +14,8 @@
 #                   navigator   the navigation officer: Artemis state vectors only
 #   Passwords are <client>-secret; each client's consumer groups are <client>.<purpose>.
 #
-# Each physical topic backs exactly one virtual topic, and the physical topics stay visible
-# (exposePhysicalTopic) so the spacecraft can produce to them.
+# The physical topics stay visible (exposePhysicalTopic) so the spacecraft can produce to them. Read
+# by their own name they are served as stored: no filter, no transformations.
 
 # 🛰️ Virtual topics
 apiVersion: kawa-platform.github.io/v1alpha1
@@ -27,6 +29,16 @@ spec:
   filter:
     type: cel
     expression: 'value.severity in ["warning", "critical"]'
+  transformations:
+    # {"craft":"gateway","severity":"warning","alert":"thermal: cabin_temp 26.5 C","met":86403}
+    - type: cel
+      expression: >-
+        {"craft": value.craft, "severity": value.severity,
+         "alert": value.subsystem + ": " + value.metric + " " + string(value.value) + " " + value.unit,
+         "met": value.met}
+    - type: setHeader
+      header: content-type
+      value: application/json
 ---
 apiVersion: kawa-platform.github.io/v1alpha1
 kind: VirtualTopic
@@ -39,6 +51,18 @@ spec:
   filter:
     type: cel
     expression: 'value.craft == "artemis-3"'
+  transformations:
+    # Plain JSON for the navigator's console, which needs no schema registry.
+    - type: dropFields
+      fields: [craft]
+    - type: renameField
+      from: groundStation
+      to: station
+    - type: convert
+      format: {type: json}
+    - type: setHeader
+      header: content-type
+      value: application/json
 ---
 # 🔑 SASL clients
 apiVersion: v1

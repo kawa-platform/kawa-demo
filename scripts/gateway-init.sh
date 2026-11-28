@@ -4,9 +4,11 @@
 #   Physical topics telemetry.raw     JSON readings from the spacecraft
 #                   navigation.raw    Avro state vectors (schema registry wire format)
 #                   commands.uplink   commands to the crew
-#   Virtual topics  telemetry.alerts   -> telemetry.raw    value.severity in ["warning", "critical"]
+#   Virtual topics  telemetry.alerts   -> telemetry.raw    value.severity in ["warning", "critical"],
+#                                                          reshaped by CEL into a one-line alert
 #                   navigation.artemis -> navigation.raw   Avro decoded via the schema registry,
-#                                                          value.craft == "artemis-3"
+#                                                          value.craft == "artemis-3", served as JSON
+#                                                          without craft, groundStation as station
 #   SASL clients    spacecraft  the flight computer: streams telemetry and state vectors, and
 #                               receives the uplinked commands
 #                   director    the flight director: sees everything, uplinks commands, opens topics
@@ -14,9 +16,8 @@
 #                   navigator   the navigation officer: Artemis state vectors only
 #   Passwords are <client>-secret; each client's consumer groups are <client>.<purpose>.
 #
-# Each physical topic backs exactly one virtual topic: kawa 0.1.0-rc.2 maps a physical topic
-# back to a single virtual name, so several filtered views over one physical topic don't work yet.
-# The physical topics stay visible (exposePhysicalTopic) so the spacecraft can produce to them.
+# The physical topics stay visible (exposePhysicalTopic) so the spacecraft can produce to them. Read
+# by their own name they are served as stored: no filter, no transformations.
 #
 #   ADMIN_URL=http://localhost:8080 scripts/gateway-init.sh
 set -euo pipefail
@@ -30,12 +31,20 @@ echo "🛰️  virtual topics"
 api PUT "/topics/telemetry.alerts$q" <<'JSON'
 {"type": "virtual", "topic": "telemetry.raw", "exposePhysicalTopic": true,
  "valueFormat": {"type": "json"},
- "filter": {"type": "cel", "expression": "value.severity in [\"warning\", \"critical\"]"}}
+ "filter": {"type": "cel", "expression": "value.severity in [\"warning\", \"critical\"]"},
+ "transformations": [
+   {"type": "cel", "expression": "{\"craft\": value.craft, \"severity\": value.severity, \"alert\": value.subsystem + \": \" + value.metric + \" \" + string(value.value) + \" \" + value.unit, \"met\": value.met}"},
+   {"type": "setHeader", "header": "content-type", "value": "application/json"}]}
 JSON
 api PUT "/topics/navigation.artemis$q" <<'JSON'
 {"type": "virtual", "topic": "navigation.raw", "exposePhysicalTopic": true,
  "valueFormat": {"type": "avro"},
- "filter": {"type": "cel", "expression": "value.craft == \"artemis-3\""}}
+ "filter": {"type": "cel", "expression": "value.craft == \"artemis-3\""},
+ "transformations": [
+   {"type": "dropFields", "fields": ["craft"]},
+   {"type": "renameField", "from": "groundStation", "to": "station"},
+   {"type": "convert", "format": {"type": "json"}},
+   {"type": "setHeader", "header": "content-type", "value": "application/json"}]}
 JSON
 
 echo "🔑 SASL clients"
