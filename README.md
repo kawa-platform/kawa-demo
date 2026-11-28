@@ -5,10 +5,10 @@ Kafka. Each flight controller's console gets exactly the view it needs, and
 only the flight director may uplink commands to the crew. Governance keeps the mission's topics in
 order, and everything is managed from **kawa studio**.
 
-![Mission control: the spacecraft streams through kawa gateway, which serves filtered virtual topics to the systems and navigator consoles and lets only the flight director uplink commands](docs/mission-control.svg)
+![Mission control: the spacecraft streams through kawa gateway, which serves filtered and transformed virtual topics to the systems and navigator consoles and lets only the flight director uplink commands](docs/mission-control.svg)
 
-The demo shows **SASL clients**, **RBAC**, **filtered virtual topics (JSON and Avro)** and **governance rules**,
-with live data. There are two ways to run it, and both tell the same story:
+The demo shows **SASL clients**, **RBAC**, **filtered and transformed virtual topics (JSON and Avro)**
+and **governance rules**, with live data. There are two ways to run it, and both tell the same story:
 
 |               | Docker Compose                        | minikube                                              |
 |---------------|---------------------------------------|-------------------------------------------------------|
@@ -37,11 +37,22 @@ first start only, so on an existing stack run `make compose-down` first.
 - `navigation.raw`: Avro state vectors ([`schemas/state-vector.avsc`](schemas/state-vector.avsc)).
 - `commands.uplink`: commands to the crew.
 
-**Virtual topics.** Each is a server-side CEL filter:
+**Virtual topics.** Each is a server-side CEL filter plus transformations, applied when a consumer fetches. The
+physical topic keeps the original records:
 
-- `telemetry.alerts` over `telemetry.raw` keeps `value.severity in ["warning", "critical"]`.
-- `navigation.artemis` over `navigation.raw` keeps `value.craft == "artemis-3"`. The gateway
-  decodes the Avro values with the schema registry before filtering them.
+- `telemetry.alerts` over `telemetry.raw` keeps `value.severity in ["warning", "critical"]`. A `cel` step
+  turns each reading into a one-line alert, and a `setHeader` step adds `content-type: application/json`:
+  ```json
+  {"craft":"gateway","severity":"warning","alert":"thermal: cabin_temp 26.5 C","met":86403}
+  ```
+- `navigation.artemis` over `navigation.raw` keeps `value.craft == "artemis-3"`. The gateway decodes the
+  Avro values with the schema registry, drops `craft` (`dropFields`), renames `groundStation` to `station`
+  (`renameField`) and serves the result as JSON (`convert`), so the navigator needs no schema registry:
+  ```json
+  {"met":87600,"altitudeKm":150000.0,"velocityKms":2.8,"station":"madrid"}
+  ```
+
+Read by their own name, the physical topics are served as stored.
  
 ### Clients
 
@@ -72,7 +83,7 @@ parameter has a default, and you can set any of them on the command line:
 | `make kafka-consume` | consume from the broker directly, with no gateway, filters or RBAC | `TOPIC` (`telemetry.raw`), `MAX` |
 | `make topic` | create a topic through the gateway, so governance applies | `NAME`, `PARTITIONS` (`3`), `CONFIGS` (`key=value,...`), `CLIENT` (`director`) |
 | `make commands` | follow the spacecraft, which receives what's uplinked to `commands.uplink` | |
-| `make avro` | produce Avro state vectors as `spacecraft`, then read `navigation.artemis` as `navigator` | |
+| `make avro` | produce Avro state vectors as `spacecraft`, then read `navigation.artemis` (served as JSON) as `navigator` | |
 
 For example, the navigator trying to read the systems engineer's topic gets nothing, because RBAC
 hides `telemetry.alerts` from it. After 30 seconds it stops with *"navigator cannot see
@@ -93,7 +104,7 @@ make compose-up
 1. **Studio.** Open http://localhost:5173/admin/ and sign in. Under topics, RBAC and clients you'll
    find what gateway-init created.
 2. **The alerts console.** The systems engineer consumes `telemetry.alerts` and sees only the
-   warnings and criticals, not the nominal readings:
+   warnings and criticals, not the nominal readings, each as a one-line alert:
    ```bash
    make consume CLIENT=systems TOPIC=telemetry.alerts
    ```
@@ -121,8 +132,9 @@ make compose-up
    ```bash
    make consume CLIENT=systems TOPIC=telemetry.alerts GROUP=other
    ```
-4. **Avro.** The spacecraft produces eight Avro state vectors to `navigation.raw`. Then the
-   navigator consumes `navigation.artemis` and gets only the four for artemis-3, printed decoded:
+4. **Avro to JSON.** The spacecraft produces eight Avro state vectors to `navigation.raw`. Then the
+   navigator consumes `navigation.artemis` with the plain console consumer and gets only the four for
+   artemis-3, as JSON without `craft`:
    ```bash
    make avro
    ```

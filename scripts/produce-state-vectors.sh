@@ -2,7 +2,8 @@
 # Produces Avro state vectors (schema registry wire format) to navigation.raw as the spacecraft,
 # alternating artemis-3 and gateway. The schema (schemas/state-vector.avsc) is registered under
 # subject navigation.raw-value on first use. The gateway decodes these records with the registry,
-# so navigation.artemis can filter on value.craft even though the bytes on the wire are Avro.
+# so navigation.artemis can filter on value.craft even though the bytes on the wire are Avro, and
+# serve the result as JSON.
 #
 # Runs in the confluentinc/cp-schema-registry image, which ships kafka-avro-console-producer.
 set -eu
