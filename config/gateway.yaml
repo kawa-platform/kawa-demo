@@ -23,6 +23,9 @@ admin:
   enabled: true
   host: 0.0.0.0
   port: 8080
+  # Where the browser reaches the admin API (k8s: through make k8s-forward). OAuth names it
+  # as the token issuer, and the gateway refuses to start with oauth on a wildcard bind address.
+  publicUrl: http://localhost:8080
   # Login: admin@kawa / $KAWA_ADMIN_PASSWORD (default admin) through kawa studio. Tokens are
   # signed with a key generated at startup, so after a gateway restart just log in again.
   auth:
