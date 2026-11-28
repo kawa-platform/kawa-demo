@@ -1,0 +1,29 @@
+# Merge patch for the telemetry.alerts VirtualTopic: the alert gets an `acknowledged` flag, `met`
+# becomes `missionElapsedSec`, and every record carries two more headers. The operator writes the
+# change to the gateway, and a running consumer gets the new shape from its next fetch.
+# The compose demo makes the same change with scripts/alerts-v2.sh.
+#
+#   make k8s-alerts-v2    applies it (kubectl patch --type merge)
+#   make k8s-alerts-v1    re-applies k8s/mission-control.yaml, which restores the original steps
+spec:
+  transformations:
+    - type: cel
+      expression: >-
+        {"craft": value.craft, "severity": value.severity,
+         "alert": value.subsystem + ": " + value.metric + " " + string(value.value) + " " + value.unit,
+         "met": value.met}
+    - type: renameField
+      from: met
+      to: missionElapsedSec
+    - type: defaultField
+      field: acknowledged
+      value: false
+    - type: setHeader
+      header: content-type
+      value: application/json
+    - type: setHeader
+      header: x-console
+      value: systems
+    - type: setHeader
+      header: x-alert-version
+      value: "2"

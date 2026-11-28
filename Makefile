@@ -130,6 +130,14 @@ topics: ## List the topics the gateway advertises to CLIENT (default director)
 topic: ## Create topic NAME (PARTITIONS=3, CONFIGS=k=v,...) as director, so governance applies
 	@$(COMPOSE) run --rm -e CLIENT=$(SEND_CLIENT) -e NAME=$(NAME) -e PARTITIONS=$(PARTITIONS) -e CONFIGS=$(CONFIGS) tools /bin/sh /demo/scripts/create-topic.sh
 
+.PHONY: alerts-v2
+alerts-v2: ## Change the telemetry.alerts transformations live: two more headers, a renamed and a defaulted field
+	$(COMPOSE) run --rm admin /demo/scripts/alerts-v2.sh
+
+.PHONY: alerts-v1
+alerts-v1: ## Restore the original telemetry.alerts transformations (re-runs gateway-init)
+	$(COMPOSE) run --rm admin /demo/scripts/gateway-init.sh
+
 .PHONY: avro
 avro: ## Produce Avro state vectors to navigation.raw, then read navigation.artemis (served as JSON) as navigator
 	@$(COMPOSE) run --rm avro /demo/scripts/produce-state-vectors.sh
@@ -183,6 +191,14 @@ k8s-send: ## Uplink a command (like make send) on minikube
 .PHONY: k8s-topic
 k8s-topic: ## Create topic NAME through the gateway on minikube, so governance applies
 	@$(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(SEND_CLIENT) NAME=$(NAME) PARTITIONS=$(PARTITIONS) CONFIGS=$(CONFIGS) /bin/sh /demo/scripts/create-topic.sh
+
+.PHONY: k8s-alerts-v2
+k8s-alerts-v2: ## Change the telemetry.alerts transformations live on minikube (patches the VirtualTopic)
+	$(KC) patch virtualtopic telemetry.alerts --type merge --patch-file k8s/alerts-v2.yaml
+
+.PHONY: k8s-alerts-v1
+k8s-alerts-v1: ## Restore the original telemetry.alerts transformations on minikube (re-applies mission-control.yaml)
+	$(KC) apply -f k8s/mission-control.yaml
 
 .PHONY: k8s-avro
 k8s-avro: ## Produce Avro state vectors, then read navigation.artemis (served as JSON) as navigator, on minikube

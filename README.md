@@ -83,6 +83,7 @@ parameter has a default, and you can set any of them on the command line:
 | `make kafka-consume` | consume from the broker directly, with no gateway, filters or RBAC | `TOPIC` (`telemetry.raw`), `MAX` |
 | `make topic` | create a topic through the gateway, so governance applies | `NAME`, `PARTITIONS` (`3`), `CONFIGS` (`key=value,...`), `CLIENT` (`director`) |
 | `make commands` | follow the spacecraft, which receives what's uplinked to `commands.uplink` | |
+| `make alerts-v2` / `make alerts-v1` | change the `telemetry.alerts` transformations live (more headers, a renamed and a defaulted field) / restore them | |
 | `make avro` | produce Avro state vectors as `spacecraft`, then read `navigation.artemis` (served as JSON) as `navigator` | |
 
 For example, the navigator trying to read the systems engineer's topic gets nothing, because RBAC
@@ -113,7 +114,23 @@ make compose-up
    ```bash
    make kafka-consume TOPIC=telemetry.raw
    ```
-3. **Commands and RBAC.** Only the flight director talks to the spacecraft. The director uplinks a
+3. **Change a view live.** Keep the systems engineer's consumer from step 2 running. In another
+   terminal, change the `telemetry.alerts` transformations: `met` is renamed to `missionElapsedSec`
+   (`renameField`), the alert gets `"acknowledged": false` (`defaultField`), and two headers are added
+   (`setHeader`):
+   ```bash
+   make alerts-v2
+   ```
+   The running consumer gets the new shape from its next fetch, with no restart and nothing rewritten in
+   `telemetry.raw`:
+   ```
+   content-type:application/json,x-console:systems,x-alert-version:2	{"craft":"gateway","severity":"warning","alert":"thermal: cabin_temp 26.5 C","missionElapsedSec":86403,"acknowledged":false}
+   ```
+   Studio shows the new steps under topics. To restore the original transformations:
+   ```bash
+   make alerts-v1
+   ```
+4. **Commands and RBAC.** Only the flight director talks to the spacecraft. The director uplinks a
    burn command to `commands.uplink`:
    ```bash
    make send CLIENT=director TOPIC=commands.uplink
@@ -132,13 +149,13 @@ make compose-up
    ```bash
    make consume CLIENT=systems TOPIC=telemetry.alerts GROUP=other
    ```
-4. **Avro to JSON.** The spacecraft produces eight Avro state vectors to `navigation.raw`. Then the
+5. **Avro to JSON.** The spacecraft produces eight Avro state vectors to `navigation.raw`. Then the
    navigator consumes `navigation.artemis` with the plain console consumer and gets only the four for
    artemis-3, as JSON without `craft`:
    ```bash
    make avro
    ```
-5. **Governance.** `make compose-up` loads these rules right after gateway-init:
+6. **Governance.** `make compose-up` loads these rules right after gateway-init:
     - topic names are `<domain>.<name>`, with domain one of telemetry, navigation, commands, comms
       or payload;
     - partition counts must be 1, 3, 6 or 12;
@@ -168,7 +185,7 @@ make compose-up
    make consume CLIENT=systems TOPIC=telemetry.alerts GROUP=systems.Bad_Name
    ```
    The rules also show up in Studio under governance.
-6. **The admin API directly:**
+7. **The admin API directly:**
    ```bash
    export KAWA_TOKEN=$(make -s token)
    ```
@@ -235,6 +252,14 @@ make k8s-send CLIENT=systems TOPIC=commands.uplink
 ```
 
 ```bash
+make k8s-alerts-v2
+```
+
+```bash
+make k8s-alerts-v1
+```
+
+```bash
 make k8s-avro
 ```
 
@@ -261,6 +286,10 @@ To change mission control, edit [`k8s/mission-control.yaml`](k8s/mission-control
 kubectl --context kawa-demo -n kawa-demo apply -f k8s/mission-control.yaml
 ```
 
+`make k8s-alerts-v2` is the minikube version of walkthrough step 3: it patches the `telemetry.alerts` resource
+with [`k8s/alerts-v2.yaml`](k8s/alerts-v2.yaml), and the operator writes the change to the gateway.
+`make k8s-alerts-v1` re-applies `k8s/mission-control.yaml`.
+
 Studio shows the same topics, clients and RBAC. The operator owns them, so change them in the resources, not in
 Studio: the operator reverts changes made elsewhere.
 
@@ -285,7 +314,7 @@ minikube delete -p kawa-demo
 | `config/gateway.yaml`       | Startup config of the Compose gateway (minikube: the chart renders it)                                                                |
 | `compose/`                  | `docker-compose.yml`                                                                                                                  |
 | `k8s/`                      | Kafka, schema registry and demo workloads; mission control as operator resources; the governance job; chart values; up/down/forward scripts |
-| `scripts/`                  | `token.sh` (headless admin login), `gateway-init.sh`, `governance.sh`, the telemetry and state vector producers, and the Kafka client scripts |
+| `scripts/`                  | `token.sh` (headless admin login), `gateway-init.sh`, `alerts-v2.sh`, `governance.sh`, the telemetry and state vector producers, and the Kafka client scripts |
 | `clients/`                  | SASL client configs for spacecraft, director, systems and navigator                                                                            |
 | `schemas/state-vector.avsc` | Avro schema of the state vectors                                                                                                      |
 
