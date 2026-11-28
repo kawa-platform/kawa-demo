@@ -12,8 +12,19 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
 step "🛰️  minikube (profile $MINIKUBE_PROFILE)"
-# check whether a Minikube profile named $MINIKUBE_PROFILE exists, regardless of whether Minikube considers it valid or invalid
-if ! minikube profile list -o json 2>/dev/null | jq -e --arg p "$MINIKUBE_PROFILE" '[.valid[]?, .invalid[]?] | any(.Name == $p)' >/dev/null; then
+# The profile's driver, empty when no profile named $MINIKUBE_PROFILE exists (valid or invalid).
+driver=$(minikube profile list -o json 2>/dev/null |
+    jq -r --arg p "$MINIKUBE_PROFILE" '[.valid[]?, .invalid[]?] | map(select(.Name == $p))[0].Config.Driver // empty')
+# With the docker driver, a node keeps /var on a docker volume but /etc/kubernetes in the container. When
+# the container is removed (docker container prune, a Docker Desktop reset), minikube start recreates it on
+# the old volume, takes it for an existing cluster and waits 6 minutes for an API server that has no config
+# (kubelet: "unable to load bootstrap kubeconfig"). Such a node cannot be restarted, only recreated.
+if [ "$driver" = docker ] && ! docker cp "$MINIKUBE_PROFILE:/etc/kubernetes/admin.conf" - >/dev/null 2>&1; then
+    echo "♻️  the $MINIKUBE_PROFILE node lost its Kubernetes config (its container was removed); recreating the profile"
+    mk delete
+    driver=
+fi
+if [ -z "$driver" ]; then
     mk start --cpus="${MINIKUBE_CPUS:-4}" --memory="${MINIKUBE_MEMORY:-4g}"
 elif [ "$(mk status --format '{{.APIServer}}' 2>/dev/null || true)" != Running ]; then
     # an existing cluster keeps its CPU and memory settings
