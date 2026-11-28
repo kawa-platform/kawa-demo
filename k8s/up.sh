@@ -32,12 +32,19 @@ elif [ "$(mk status --format '{{.APIServer}}' 2>/dev/null || true)" != Running ]
 fi
 
 step "📦 images"
-for img in "$GATEWAY_IMAGE:$GATEWAY_VERSION" "$STUDIO_IMAGE:$STUDIO_VERSION"; do
-    # If the image name ends with :local, load it into minikube. Otherwise, minikube will pull it from the registry.
-    if [[ "$img" == *:local ]]; then
-        echo "📥 loading $img"
-        mk image load "$img"
+# A fresh node has no images, and its kubelet pulls them one at a time (cp-schema-registry alone is GBs).
+# Images the host's Docker already has, e.g. from the compose demo, are loaded instead; the rest are pulled
+# by the node. :local images exist only on the host, so they are always loaded.
+node_images=$(mk image ls 2>/dev/null)
+for img in "$GATEWAY_IMAGE:$GATEWAY_VERSION" "$STUDIO_IMAGE:$STUDIO_VERSION" "$OPERATOR_IMAGE:$OPERATOR_VERSION" \
+    "$KAFKA_IMAGE:$KAFKA_VERSION" "$KAFKA_TOOLS_IMAGE:$KAFKA_VERSION" "$SCHEMA_REGISTRY_IMAGE:$SCHEMA_REGISTRY_VERSION"; do
+    if [[ "$img" != *:local ]]; then
+        # The node lists Docker Hub images as docker.io/<name>.
+        grep -qxF -e "$img" -e "docker.io/$img" <<<"$node_images" && continue
+        docker image inspect "$img" >/dev/null 2>&1 || continue
     fi
+    echo "📥 loading $img from the host"
+    mk image load "$img"
 done
 
 step "🧱 namespace $NAMESPACE, Kafka, schema registry"
