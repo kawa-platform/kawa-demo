@@ -2,8 +2,8 @@
 # k8s/up.sh passes them from versions.env.
 
 # The gateway config is config/gateway.yaml (the compose demo's), written out here because a Helm
-# values file cannot include another file. Three things differ on minikube: `advertised` is left to the
-# chart (the Service's DNS name, which the tool pods use as their bootstrap address), the browser
+# values file cannot include another file. Three things differ on minikube: the internal listener's `advertised`
+# is left to the chart (the Service's DNS name, which the tool pods use as their bootstrap address), the browser
 # reaches Studio and the admin API through the port-forwards (k8s/forward.sh), so the login URL and
 # CORS origin point at localhost:5173, and the operator client is enabled.
 gateway:
@@ -25,8 +25,18 @@ gateway:
 
   config:
     listeners:
-      - host: 0.0.0.0
+      # In-cluster apps connect to the Service on 9092. The chart advertises the Service's DNS name here,
+      # because this listener is first.
+      - name: internal
+        host: 0.0.0.0
         port: 9092
+      # Local clients connect through `kubectl port-forward` (see k8s/forward.sh).
+      - name: external
+        host: 0.0.0.0
+        port: 9093
+        advertised:
+          host: localhost
+          port: 9093
 
     clusters:
       default:
