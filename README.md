@@ -229,6 +229,11 @@ make k8s-forward
 Studio is then at http://localhost:5173/admin/. The admin API is forwarded to `localhost:8080`,
 because the studio rc image calls it there from the browser.
 
+Kafka clients on your machine connect through the same port-forwards: bootstrap `localhost:9093` with
+`SASL_PLAINTEXT` and mechanism `PLAIN`, and the username and password from
+[`clients/director.properties`](clients/director.properties). In-cluster apps use the Service on
+`kawa-gateway:9092`.
+
 The walkthrough steps match the Compose ones, with a `k8s-` prefix and the same parameters:
 
 ```bash

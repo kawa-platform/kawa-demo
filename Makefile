@@ -149,7 +149,7 @@ k8s-up: $(LOCAL_BUILDS) ## Start mission control on minikube (Kafka, schema regi
 	k8s/up.sh
 
 .PHONY: k8s-forward
-k8s-forward: ## Port-forward studio (5173) and the admin API (8080) from minikube
+k8s-forward: ## Port-forward studio (5173), the admin API (8080) and Kafka (9093) from minikube
 	k8s/forward.sh
 
 .PHONY: k8s-gateway-forward
