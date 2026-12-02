@@ -152,6 +152,10 @@ k8s-up: $(LOCAL_BUILDS) ## Start mission control on minikube (Kafka, schema regi
 k8s-forward: ## Port-forward studio (5173) and the admin API (8080) from minikube
 	k8s/forward.sh
 
+.PHONY: k8s-gateway-forward
+k8s-gateway-forward: ## Port-forward the gateway's Kafka listener to localhost:9092 (Ctrl-C to stop)
+	$(KC) port-forward svc/kawa-gateway 9092:9092
+
 KC = kubectl --context $${MINIKUBE_PROFILE:-kawa-demo} -n kawa-demo
 KC_EXEC = $(KC) exec $$([ -t 0 ] && echo -it || echo -i)
 
