@@ -24,9 +24,19 @@ gateway:
           key: client-secret
 
   config:
+    # Two listeners. The internal one (the Service's port) advertises the Service's DNS name, which the tool
+    # pods use. The external one, on 9093 in the pod, advertises localhost:9092 for clients on this machine:
+    # make k8s-gateway-forward forwards local 9092 to it.
     listeners:
-      - host: 0.0.0.0
+      - name: internal
+        host: 0.0.0.0
         port: 9092
+      - name: external
+        host: 0.0.0.0
+        port: 9093
+        advertised:
+          host: localhost
+          port: 9092
 
     clusters:
       default:

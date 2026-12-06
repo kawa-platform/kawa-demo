@@ -153,8 +153,8 @@ k8s-forward: ## Port-forward studio (5173) and the admin API (8080) from minikub
 	k8s/forward.sh
 
 .PHONY: k8s-gateway-forward
-k8s-gateway-forward: ## Port-forward the gateway's Kafka listener to localhost:9092 (Ctrl-C to stop)
-	$(KC) port-forward svc/kawa-gateway 9092:9092
+k8s-gateway-forward: ## Port-forward the gateway's external Kafka listener to localhost:9092 (Ctrl-C to stop)
+	$(KC) port-forward deploy/kawa-gateway 9092:9093
 
 KC = kubectl --context $${MINIKUBE_PROFILE:-kawa-demo} -n kawa-demo
 KC_EXEC = $(KC) exec $$([ -t 0 ] && echo -it || echo -i)
