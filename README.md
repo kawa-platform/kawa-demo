@@ -61,10 +61,10 @@ Read by their own name, the physical topics are served as stored.
 
 | Client       | Who                     | May                                                              |
 |--------------|-------------------------|------------------------------------------------------------------|
-| `spacecraft` | the flight computer     | write `telemetry.raw` and `navigation.raw`; receive `commands.uplink` |
-| `director`   | the flight director     | read everything, uplink to `commands.*`, create topics           |
-| `systems`    | the systems engineer    | read `telemetry.alerts` only                                     |
-| `navigator`  | the navigation officer  | read `navigation.artemis` only                                   |
+| `spacecraft` | the flight computer     | write `telemetry.raw` and `navigation.raw`; read `commands.uplink`. Reads of telemetry are denied |
+| `director`   | the flight director     | read `telemetry.*`, `navigation.*`, `commands.*`; write `commands.*`; create topics. Writes to telemetry and navigation are denied |
+| `systems`    | the systems engineer    | read `telemetry.alerts` only. `telemetry.raw` is denied           |
+| `navigator`  | the navigation officer  | read `navigation.artemis` only. `navigation.raw` and telemetry are denied |
 
 **Gateway init.** On Compose, [`scripts/gateway-init.sh`](scripts/gateway-init.sh) loads all of this through the
 admin API. It logs in headlessly with [`scripts/token.sh`](scripts/token.sh), which performs the OAuth

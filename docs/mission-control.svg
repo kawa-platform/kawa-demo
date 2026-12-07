@@ -89,24 +89,29 @@
   <text class="d" x="86" y="62">Mission control demo</text>
 
   <!-- ───── left: who writes ───── -->
-  <rect class="card" x="32" y="172" width="220" height="166" rx="16"/>
+  <rect class="card" x="32" y="172" width="220" height="180" rx="16"/>
   <rect class="tile" x="50" y="190" width="36" height="36" rx="10"/>
   <use href="#i-satellite" class="ico" x="58" y="198" width="20" height="20"/>
   <text class="h" x="98" y="206">spacecraft</text>
   <rect class="pill" x="98" y="213" width="114" height="18" rx="6"/>
   <text class="pill-t" x="105" y="226">flight computer</text>
-  <text class="sec" x="50" y="260">STREAMS</text>
-  <text class="d" x="50" y="282">JSON telemetry, 1 per second</text>
-  <text class="d" x="50" y="302">Avro state vectors</text>
-  <text class="sec" x="50" y="324">RECEIVES</text>
-  <text class="d" x="122" y="324">uplinked commands</text>
+  <text class="sec" x="50" y="260">WRITES</text>
+  <text class="d" x="50" y="282">telemetry.raw · JSON</text>
+  <text class="d" x="50" y="302">navigation.raw · Avro</text>
+  <text class="sec" x="50" y="324">READS</text>
+  <text class="d" x="110" y="324">commands.uplink</text>
+  <text class="deny-t" x="50" y="344">✕ reads of telemetry: denied</text>
 
-  <rect class="card" x="32" y="348" width="220" height="76" rx="16"/>
-  <rect class="tile" x="50" y="368" width="36" height="36" rx="10"/>
-  <use href="#i-user" class="ico" x="58" y="376" width="20" height="20"/>
-  <text class="h" x="98" y="382">director</text>
-  <text class="d" x="98" y="400">flight director: reads all,</text>
-  <text class="d" x="98" y="415">uplinks, opens topics</text>
+  <rect class="card" x="32" y="364" width="220" height="156" rx="16"/>
+  <rect class="tile" x="50" y="384" width="36" height="36" rx="10"/>
+  <use href="#i-user" class="ico" x="58" y="392" width="20" height="20"/>
+  <text class="h" x="98" y="398">director</text>
+  <text class="sec" x="50" y="440">READS</text>
+  <text class="d" x="50" y="456">telemetry.*, navigation.*</text>
+  <text class="d" x="50" y="472">commands.*</text>
+  <text class="sec" x="50" y="492">WRITES</text>
+  <text class="d" x="112" y="492">commands.*, topics</text>
+  <text class="deny-t" x="50" y="510">✕ writes: telemetry, navigation</text>
 
   <!-- ───── gateway ───── -->
   <rect class="card" x="284" y="96" width="484" height="400" rx="16"/>
@@ -163,39 +168,43 @@
   <!-- writers into the gateway -->
   <path class="flow" d="M252,232 C274,232 278,210 300,210" marker-end="url(#a)"/>
   <path class="flow" d="M252,284 C274,284 278,298 300,298" marker-end="url(#a)"/>
-  <path class="flow" d="M252,386 H300" marker-end="url(#a)"/>
+  <path class="flow" d="M252,402 H300" marker-end="url(#a)"/>
   <!-- commands back up to the spacecraft -->
   <path class="flow-v" d="M304,362 C284,362 278,330 256,324" marker-end="url(#av)"/>
 
   <!-- ───── right: the consoles ───── -->
-  <rect class="card" x="808" y="172" width="200" height="76" rx="16"/>
-  <rect class="tile" x="824" y="192" width="36" height="36" rx="10"/>
-  <use href="#i-monitor" class="ico" x="832" y="200" width="20" height="20"/>
-  <text class="h" x="872" y="206">systems</text>
-  <text class="d" x="872" y="224">alerts only</text>
+  <rect class="card" x="808" y="172" width="200" height="100" rx="16"/>
+  <rect class="tile" x="824" y="188" width="36" height="36" rx="10"/>
+  <use href="#i-monitor" class="ico" x="832" y="196" width="20" height="20"/>
+  <text class="h" x="872" y="210">systems</text>
+  <text class="sec" x="824" y="240">READS</text>
+  <text class="d" x="878" y="240">telemetry.alerts</text>
+  <text class="deny-t" x="824" y="258">✕ telemetry.raw: denied</text>
 
-  <rect class="card" x="808" y="260" width="200" height="76" rx="16"/>
-  <rect class="tile" x="824" y="280" width="36" height="36" rx="10"/>
-  <use href="#i-monitor" class="ico" x="832" y="288" width="20" height="20"/>
-  <text class="h" x="872" y="294">navigator</text>
-  <text class="d" x="872" y="312">Artemis only, as JSON</text>
+  <rect class="card" x="808" y="290" width="200" height="90" rx="16"/>
+  <rect class="tile" x="824" y="304" width="36" height="36" rx="10"/>
+  <use href="#i-monitor" class="ico" x="832" y="312" width="20" height="20"/>
+  <text class="h" x="872" y="326">navigator</text>
+  <text class="sec" x="824" y="354">READS</text>
+  <text class="d" x="878" y="354">navigation.artemis</text>
+  <text class="deny-t" x="824" y="372">✕ navigation.raw: denied</text>
 
   <path class="flow-v" d="M748,210 H804" marker-end="url(#av)"/>
   <path class="flow-v" d="M748,298 H804" marker-end="url(#av)"/>
 
   <!-- systems tries to uplink: denied -->
-  <path class="deny" d="M1008,210 H1018 Q1026,210 1026,218 V378 Q1026,386 1018,386 H752" marker-end="url(#ad)"/>
-  <text class="deny-t" x="810" y="376">✕ systems uplink: denied</text>
+  <path class="deny" d="M1008,210 H1018 Q1026,210 1026,222 V402 Q1026,414 1018,414 H752" marker-end="url(#ad)"/>
+  <text class="deny-t" x="810" y="406">✕ systems uplink: denied</text>
 
   <!-- ───── bottom: studio and what sits behind the gateway ───── -->
-  <rect class="card" x="32" y="524" width="220" height="88" rx="16"/>
-  <rect class="tile" x="50" y="542" width="36" height="36" rx="10"/>
-  <use href="#i-dashboard" class="ico" x="58" y="550" width="20" height="20"/>
-  <text class="h" x="98" y="557">kawa studio</text>
-  <rect class="pill" x="98" y="564" width="96" height="18" rx="6"/>
-  <text class="pill-t" x="105" y="577">:5173/admin/</text>
-  <text class="d" x="50" y="600">topics · clients · RBAC · governance</text>
-  <path class="flow" d="M252,556 C280,556 292,534 304,500" marker-end="url(#a)"/>
+  <rect class="card" x="32" y="536" width="220" height="88" rx="16"/>
+  <rect class="tile" x="50" y="554" width="36" height="36" rx="10"/>
+  <use href="#i-dashboard" class="ico" x="58" y="562" width="20" height="20"/>
+  <text class="h" x="98" y="569">kawa studio</text>
+  <rect class="pill" x="98" y="576" width="96" height="18" rx="6"/>
+  <text class="pill-t" x="105" y="589">:5173/admin/</text>
+  <text class="d" x="50" y="612">topics · clients · RBAC · governance</text>
+  <path class="flow" d="M252,568 C280,568 292,534 304,500" marker-end="url(#a)"/>
   <rect class="link" x="300" y="508" width="154" height="22" rx="7"/>
   <text class="link-t" x="310" y="523">admin API :8080 · OAuth</text>
 
