@@ -110,7 +110,5 @@ step "🟢 running"
 kc get pods -o custom-columns='POD:.metadata.name,IMAGE:.spec.containers[0].image,STATUS:.status.phase'
 printf '\n  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m    then \033[4mhttp://localhost:5173/admin/\033[0m   (admin@kawa / admin)\n' "Open studio:" "make k8s-forward"
 printf '  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m          (systems watches telemetry.alerts)\n' "Alerts:" "make k8s-consume"
-printf '  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m\n' "Kafka clients:" "make k8s-gateway-forward"
-printf '                 Forwards the gateway'"'"'s external Kafka listener (pod port 9093) to localhost:9092, the address the\n'
-printf '                 gateway advertises to clients on this machine. It blocks: run it in its own terminal, Ctrl-C stops it.\n'
+printf '  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m    Kafka on localhost:9092 (same forward)\n' "Kafka clients:" "make k8s-forward"
 printf '  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m (k8s-* targets)\n' "More:" "make help"
