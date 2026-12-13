@@ -16,8 +16,8 @@
 #                   navigator   the navigation officer: Artemis state vectors only
 #   Passwords are <client>-secret; each client's consumer groups are <client>.<purpose>.
 #
-# The physical topics stay visible (exposePhysicalTopic) so the spacecraft can produce to them. Read
-# by their own name they are served as stored: no filter, no transformations.
+# The spacecraft sees telemetry.raw and navigation.raw because its WRITE on them implies DESCRIBE (see the
+# RBAC roles below). Read by their own name they are served as stored: no filter, no transformations.
 #
 #   ADMIN_URL=http://localhost:8080 scripts/gateway-init.sh
 set -euo pipefail
@@ -29,7 +29,7 @@ q='?consistency=applied'
 
 echo "🛰️  virtual topics"
 api PUT "/topics/telemetry.alerts$q" <<'JSON'
-{"type": "virtual", "topic": "telemetry.raw", "exposePhysicalTopic": true,
+{"type": "virtual", "topic": "telemetry.raw",
  "valueFormat": {"type": "json"},
  "filter": {"type": "cel", "expression": "value.severity in [\"warning\", \"critical\"]"},
  "transformations": [
@@ -37,7 +37,7 @@ api PUT "/topics/telemetry.alerts$q" <<'JSON'
    {"type": "setHeader", "header": "content-type", "value": "application/json"}]}
 JSON
 api PUT "/topics/navigation.artemis$q" <<'JSON'
-{"type": "virtual", "topic": "navigation.raw", "exposePhysicalTopic": true,
+{"type": "virtual", "topic": "navigation.raw",
  "valueFormat": {"type": "avro"},
  "filter": {"type": "cel", "expression": "value.craft == \"artemis-3\""},
  "transformations": [
@@ -63,29 +63,29 @@ role() {
 }
 
 echo "🛡️  RBAC roles"
-# DESCRIBE on the virtual names too: rc.2 authorizes Metadata for an exposed physical topic under
-# its virtual name, so without it telemetry.raw never shows up for the spacecraft.
+# An ALLOW on READ, WRITE, DELETE or ALTER implies DESCRIBE on the same pattern (Kafka's implied
+# operations), so a role lists DESCRIBE only where no such allow covers the topic. A client sees a
+# topic iff it may DESCRIBE it: the spacecraft sees telemetry.raw and navigation.raw through its WRITE,
+# and neither virtual topic, since it has no READ on them.
 role flight-computer \
-    "$(acl TOPIC telemetry.raw LITERAL WRITE)" "$(acl TOPIC telemetry.raw LITERAL DESCRIBE)" \
-    "$(acl TOPIC telemetry.alerts LITERAL DESCRIBE)" \
-    "$(acl TOPIC navigation.raw LITERAL WRITE)" "$(acl TOPIC navigation.raw LITERAL DESCRIBE)" \
-    "$(acl TOPIC navigation.artemis LITERAL DESCRIBE)" \
-    "$(acl TOPIC commands.uplink LITERAL READ)" "$(acl TOPIC commands.uplink LITERAL DESCRIBE)" \
+    "$(acl TOPIC telemetry.raw LITERAL WRITE)" \
+    "$(acl TOPIC navigation.raw LITERAL WRITE)" \
+    "$(acl TOPIC commands.uplink LITERAL READ)" \
     "$(acl GROUP spacecraft. PREFIXED READ)" "$(acl GROUP spacecraft. PREFIXED DESCRIBE)" \
     '{"resource": {"type": "CLUSTER"}, "operation": "IDEMPOTENT_WRITE"}'
 role flight-director \
-    "$(acl TOPIC telemetry. PREFIXED READ)" "$(acl TOPIC telemetry. PREFIXED DESCRIBE)" \
-    "$(acl TOPIC navigation. PREFIXED READ)" "$(acl TOPIC navigation. PREFIXED DESCRIBE)" \
-    "$(acl TOPIC commands. PREFIXED READ)" "$(acl TOPIC commands. PREFIXED DESCRIBE)" \
+    "$(acl TOPIC telemetry. PREFIXED READ)" \
+    "$(acl TOPIC navigation. PREFIXED READ)" \
+    "$(acl TOPIC commands. PREFIXED READ)" \
     "$(acl TOPIC commands. PREFIXED WRITE)" \
     '{"resource": {"type": "CLUSTER"}, "operation": "CREATE"}' \
     '{"resource": {"type": "CLUSTER"}, "operation": "IDEMPOTENT_WRITE"}' \
     "$(acl GROUP director. PREFIXED READ)" "$(acl GROUP director. PREFIXED DESCRIBE)"
 role alerts-console \
-    "$(acl TOPIC telemetry.alerts LITERAL READ)" "$(acl TOPIC telemetry.alerts LITERAL DESCRIBE)" \
+    "$(acl TOPIC telemetry.alerts LITERAL READ)" \
     "$(acl GROUP systems. PREFIXED READ)" "$(acl GROUP systems. PREFIXED DESCRIBE)"
 role navigation-console \
-    "$(acl TOPIC navigation.artemis LITERAL READ)" "$(acl TOPIC navigation.artemis LITERAL DESCRIBE)" \
+    "$(acl TOPIC navigation.artemis LITERAL READ)" \
     "$(acl GROUP navigator. PREFIXED READ)" "$(acl GROUP navigator. PREFIXED DESCRIBE)"
 
 echo "👩‍🚀 RBAC groups"
