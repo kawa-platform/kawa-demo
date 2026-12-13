@@ -21,7 +21,7 @@ ensure_token
 
 echo "🔧 telemetry.alerts v2"
 api PUT '/topics/telemetry.alerts?consistency=applied' <<'JSON'
-{"type": "virtual", "topic": "telemetry.raw", "exposePhysicalTopic": true,
+{"type": "virtual", "topic": "telemetry.raw",
  "valueFormat": {"type": "json"},
  "filter": {"type": "cel", "expression": "value.severity in [\"warning\", \"critical\"]"},
  "transformations": [

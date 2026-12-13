@@ -14,8 +14,8 @@
 #                   navigator   the navigation officer: Artemis state vectors only
 #   Passwords are <client>-secret; each client's consumer groups are <client>.<purpose>.
 #
-# The physical topics stay visible (exposePhysicalTopic) so the spacecraft can produce to them. Read
-# by their own name they are served as stored: no filter, no transformations.
+# The spacecraft sees telemetry.raw and navigation.raw because its WRITE on them implies DESCRIBE (see the
+# RBAC roles below). Read by their own name they are served as stored: no filter, no transformations.
 
 # 🛰️ Virtual topics
 apiVersion: kawa-platform.github.io/v1alpha1
@@ -24,7 +24,6 @@ metadata:
   name: telemetry.alerts
 spec:
   physicalTopic: telemetry.raw
-  exposePhysicalTopic: true
   valueFormat: {type: json}
   filter:
     type: cel
@@ -46,7 +45,6 @@ metadata:
   name: navigation.artemis
 spec:
   physicalTopic: navigation.raw
-  exposePhysicalTopic: true
   valueFormat: {type: avro}
   filter:
     type: cel
@@ -107,8 +105,10 @@ spec:
   mechanism: PLAIN
   passwordSecretRef: {name: kawa-demo-client-passwords, key: navigator}
 ---
-# 🛡️ RBAC roles. DESCRIBE on the virtual names too: the gateway authorizes Metadata for an exposed
-# physical topic under its virtual name, so without it telemetry.raw never shows up for the spacecraft.
+# 🛡️ RBAC roles. An ALLOW on READ, WRITE, DELETE or ALTER implies DESCRIBE on the same pattern (Kafka's
+# implied operations), so a role lists DESCRIBE only where no such allow covers the topic. A client sees a
+# topic iff it may DESCRIBE it: the spacecraft sees telemetry.raw and navigation.raw through its WRITE, and
+# neither virtual topic, since it has no READ on them.
 apiVersion: kawa-platform.github.io/v1alpha1
 kind: Role
 metadata:
@@ -116,13 +116,8 @@ metadata:
 spec:
   acls:
     - {resource: {type: TOPIC, pattern: telemetry.raw}, operation: WRITE, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: telemetry.raw}, operation: DESCRIBE, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: telemetry.alerts}, operation: DESCRIBE, permission: ALLOW}
     - {resource: {type: TOPIC, pattern: navigation.raw}, operation: WRITE, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: navigation.raw}, operation: DESCRIBE, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: navigation.artemis}, operation: DESCRIBE, permission: ALLOW}
     - {resource: {type: TOPIC, pattern: commands.uplink}, operation: READ, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: commands.uplink}, operation: DESCRIBE, permission: ALLOW}
     - {resource: {type: GROUP, pattern: spacecraft., patternType: PREFIXED}, operation: READ, permission: ALLOW}
     - {resource: {type: GROUP, pattern: spacecraft., patternType: PREFIXED}, operation: DESCRIBE, permission: ALLOW}
 ---
@@ -133,11 +128,8 @@ metadata:
 spec:
   acls:
     - {resource: {type: TOPIC, pattern: telemetry., patternType: PREFIXED}, operation: READ, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: telemetry., patternType: PREFIXED}, operation: DESCRIBE, permission: ALLOW}
     - {resource: {type: TOPIC, pattern: navigation., patternType: PREFIXED}, operation: READ, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: navigation., patternType: PREFIXED}, operation: DESCRIBE, permission: ALLOW}
     - {resource: {type: TOPIC, pattern: commands., patternType: PREFIXED}, operation: READ, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: commands., patternType: PREFIXED}, operation: DESCRIBE, permission: ALLOW}
     - {resource: {type: TOPIC, pattern: commands., patternType: PREFIXED}, operation: WRITE, permission: ALLOW}
     - {resource: {type: CLUSTER}, operation: CREATE, permission: ALLOW}
     - {resource: {type: GROUP, pattern: director., patternType: PREFIXED}, operation: READ, permission: ALLOW}
@@ -150,7 +142,6 @@ metadata:
 spec:
   acls:
     - {resource: {type: TOPIC, pattern: telemetry.alerts}, operation: READ, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: telemetry.alerts}, operation: DESCRIBE, permission: ALLOW}
     - {resource: {type: GROUP, pattern: systems., patternType: PREFIXED}, operation: READ, permission: ALLOW}
     - {resource: {type: GROUP, pattern: systems., patternType: PREFIXED}, operation: DESCRIBE, permission: ALLOW}
 ---
@@ -161,7 +152,6 @@ metadata:
 spec:
   acls:
     - {resource: {type: TOPIC, pattern: navigation.artemis}, operation: READ, permission: ALLOW}
-    - {resource: {type: TOPIC, pattern: navigation.artemis}, operation: DESCRIBE, permission: ALLOW}
     - {resource: {type: GROUP, pattern: navigator., patternType: PREFIXED}, operation: READ, permission: ALLOW}
     - {resource: {type: GROUP, pattern: navigator., patternType: PREFIXED}, operation: DESCRIBE, permission: ALLOW}
 ---
