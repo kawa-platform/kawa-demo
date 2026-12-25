@@ -35,7 +35,16 @@ KAWA_IMAGES = $(GATEWAY_IMAGE):$(GATEWAY_VERSION) $(STUDIO_IMAGE):$(STUDIO_VERSI
 LOCAL_BUILDS = $(if $(filter local,$(GATEWAY_VERSION)),build-gateway) $(if $(filter local,$(STUDIO_VERSION)),build-studio)
 
 ALL_IMAGES = $(KAWA_IMAGES) $(OPERATOR_IMAGE):$(OPERATOR_VERSION) $(KAFKA_IMAGE):$(KAFKA_VERSION) $(KAFKA_TOOLS_IMAGE):$(KAFKA_VERSION) \
-	$(SCHEMA_REGISTRY_IMAGE):$(SCHEMA_REGISTRY_VERSION)
+	$(SCHEMA_REGISTRY_IMAGE):$(SCHEMA_REGISTRY_VERSION) $(PROMETHEUS_IMAGE):$(PROMETHEUS_VERSION) $(GRAFANA_IMAGE):$(GRAFANA_VERSION)
+
+# METRICS=1 adds Prometheus and Grafana to compose-up and k8s-up. METRICS=0 (the default) leaves them out,
+# and a re-run removes a stack an earlier METRICS=1 run left behind. Any other value counts as 0.
+METRICS ?=
+ifeq ($(METRICS),1)
+METRICS_ON := 1
+else
+METRICS_ON :=
+endif
 
 .PHONY: help
 help: ## List the targets
@@ -68,8 +77,9 @@ build-local: build-gateway build-studio ## Build both; versions set to `local` a
 
 ## Docker Compose
 .PHONY: compose-up
-compose-up: $(LOCAL_BUILDS) ## Start mission control on compose (Kafka, schema registry, gateway, studio, gateway-init, spacecraft)
-	$(COMPOSE) up -d --remove-orphans
+compose-up: $(LOCAL_BUILDS) ## Start mission control on compose (Kafka, schema registry, gateway, studio, gateway-init, spacecraft); METRICS=1 adds Prometheus and Grafana, METRICS=0 (default) removes them
+	$(if $(METRICS_ON),,$(COMPOSE) --profile metrics rm --stop --force --volumes prometheus grafana)
+	$(COMPOSE) $(if $(METRICS_ON),--profile metrics) up -d --remove-orphans
 	@[ "$$($(COMPOSE) ps -a gateway-init --format '{{.ExitCode}}')" = 0 ] || { $(COMPOSE) logs gateway-init; echo "💥 gateway-init failed"; exit 1; }
 	@echo
 	@$(COMPOSE) ps --format '{{.Service}} {{.Image}}' gateway studio | \
@@ -78,12 +88,15 @@ compose-up: $(LOCAL_BUILDS) ## Start mission control on compose (Kafka, schema r
 	@echo "  🖥️  kawa studio   http://localhost:5173/admin/   (admin@kawa / $${KAWA_ADMIN_PASSWORD:-admin})"
 	@echo "  📡 gateway      localhost:9092 (SASL PLAIN: spacecraft, director, systems, navigator / <name>-secret)"
 	@echo "  🔧 admin API     http://localhost:8080          (token: make token)"
+	@echo "  📈 metrics       http://localhost:9404/metrics"
+	$(if $(METRICS_ON),@echo "  📊 grafana       http://localhost:3000          (viewer without login; admin / $${GRAFANA_ADMIN_PASSWORD:-admin} to edit)")
+	$(if $(METRICS_ON),@echo "  🔥 prometheus    http://localhost:9090")
 	@echo
 	@echo "  👉 next: make consume   (systems watches telemetry alerts)   |   make help"
 
 .PHONY: compose-down
 compose-down: ## Stop the compose demo and delete its data
-	$(COMPOSE) --profile tools down -v --remove-orphans
+	$(COMPOSE) --profile tools --profile metrics down -v --remove-orphans
 
 .PHONY: compose-ps
 compose-ps: ## Show the compose demo's containers and their images
@@ -145,11 +158,11 @@ avro: ## Produce Avro state vectors to navigation.raw, then read navigation.arte
 
 ## Minikube
 .PHONY: k8s-up
-k8s-up: $(LOCAL_BUILDS) ## Start mission control on minikube (Kafka, schema registry, kawa and kawa-operator charts, telemetry)
-	k8s/up.sh
+k8s-up: $(LOCAL_BUILDS) ## Start mission control on minikube (Kafka, schema registry, kawa and kawa-operator charts, telemetry); METRICS=1 adds Prometheus and Grafana, METRICS=0 (default) removes them
+	METRICS=$(METRICS_ON) k8s/up.sh
 
 .PHONY: k8s-forward
-k8s-forward: ## Port-forward studio (5173) and the admin API (8080) from minikube
+k8s-forward: ## Port-forward studio (5173), the admin API (8080) and, if deployed, Grafana (3000) and Prometheus (9090) from minikube
 	k8s/forward.sh
 
 .PHONY: k8s-gateway-forward

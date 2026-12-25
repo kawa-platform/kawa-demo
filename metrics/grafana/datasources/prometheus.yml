@@ -1,0 +1,12 @@
+# Grafana datasource, shared by compose and minikube. Both run Prometheus as `prometheus` on 9090.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: kawa-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      # The scrape interval, so $__rate_interval fits the 5 s scrapes.
+      timeInterval: 5s

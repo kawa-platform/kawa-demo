@@ -6,7 +6,12 @@
 #   localhost:9092                the gateway: connect Kafka clients here (SASL PLAIN, clients/*.properties)
 #   http://localhost:8080         the gateway admin API
 #   http://localhost:8081         the schema registry
+#   http://localhost:9404/metrics the gateway's Prometheus metrics
 #   localhost:19092               the Kafka broker itself, for inspection only
+#
+# With the profile metrics (make compose-up METRICS=1; METRICS=0, the default, leaves it out) also:
+#   http://localhost:3000         Grafana, with the kawa gateway dashboard (anonymous Viewer; admin / admin to edit)
+#   http://localhost:9090         Prometheus
 
 name: kawa-demo
 
@@ -100,6 +105,7 @@ services:
     ports:
       - "9092:9092"
       - "8080:8080"
+      - "9404:9404"
     environment:
       KAWA_LOG_LEVEL: ${KAWA_LOG_LEVEL:-INFO}
       KAWA_ADMIN_PASSWORD: ${KAWA_ADMIN_PASSWORD:-admin}
@@ -120,6 +126,36 @@ services:
     environment:
       # Where studio's nginx proxies /api/ to (used by studio builds with the same-origin /api base).
       KAWA_API_UPSTREAM: http://gateway:8080
+
+  # The metrics stack (profile metrics): Prometheus scrapes the gateway, Grafana shows it. Config is in metrics/,
+  # shared with minikube (k8s/up.sh).
+  prometheus:
+    image: ${PROMETHEUS_IMAGE}:${PROMETHEUS_VERSION}
+    profiles: [metrics]
+    depends_on:
+      - gateway
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../metrics/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: ${GRAFANA_IMAGE}:${GRAFANA_VERSION}
+    profiles: [metrics]
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    environment:
+      # Anyone may view; editing needs the admin login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/kawa-gateway.json
+    volumes:
+      - ../metrics/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../metrics/grafana/provider:/etc/grafana/provisioning/dashboards:ro
+      - ../metrics/grafana/dashboards:/var/lib/grafana/dashboards:ro
 
   # Sets up mission control: virtual topics, SASL clients and RBAC (scripts/gateway-init.sh), then the
   # governance rules (scripts/governance.sh), then exits.

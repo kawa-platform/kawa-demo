@@ -1,0 +1,10 @@
+# Prometheus config of the demo, shared by compose and minikube. The gateway serves /metrics on its own
+# port, 9404 (metrics.port in config/gateway.yaml). `gateway` is the compose service; k8s/up.sh swaps it
+# for the chart's Service name (<release>-gateway) when it creates the ConfigMap.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: kawa-gateway
+    static_configs:
+      - targets: ["gateway:9404"]

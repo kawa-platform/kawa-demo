@@ -46,6 +46,11 @@ gateway:
         schemaRegistry:
           url: http://schema-registry:8081
 
+    # /metrics (Prometheus) on a port of its own; the chart exposes it as the Service's `metrics` port,
+    # which the metrics stack (make k8s-up METRICS=1) scrapes.
+    metrics:
+      port: 9404
+
     admin:
       enabled: true
       host: 0.0.0.0
