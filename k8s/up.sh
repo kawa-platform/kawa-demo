@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts mission control on minikube: Kafka, a schema registry, the kawa chart (gateway and studio), the
 # kawa-operator chart, mission control as operator resources, the governance rules, the spacecraft and tool pods.
-# Idempotent: re-run it to apply new versions.
+# Idempotent: re-run it to apply new versions. METRICS=1 also deploys Prometheus and Grafana (k8s/metrics.yaml);
+# METRICS=0 (the default) leaves them out and removes them if an earlier run deployed them.
 #
 #   k8s/up.sh
 #   GATEWAY_VERSION=0.1.0-rc.3 k8s/up.sh       # versions come from versions.env otherwise
@@ -37,7 +38,8 @@ step "📦 images"
 # by the node. :local images exist only on the host, so they are always loaded.
 node_images=$(mk image ls 2>/dev/null)
 for img in "$GATEWAY_IMAGE:$GATEWAY_VERSION" "$STUDIO_IMAGE:$STUDIO_VERSION" "$OPERATOR_IMAGE:$OPERATOR_VERSION" \
-    "$KAFKA_IMAGE:$KAFKA_VERSION" "$KAFKA_TOOLS_IMAGE:$KAFKA_VERSION" "$SCHEMA_REGISTRY_IMAGE:$SCHEMA_REGISTRY_VERSION"; do
+    "$KAFKA_IMAGE:$KAFKA_VERSION" "$KAFKA_TOOLS_IMAGE:$KAFKA_VERSION" "$SCHEMA_REGISTRY_IMAGE:$SCHEMA_REGISTRY_VERSION" \
+    ${METRICS:+"$PROMETHEUS_IMAGE:$PROMETHEUS_VERSION" "$GRAFANA_IMAGE:$GRAFANA_VERSION"}; do
     if [[ "$img" != *:local ]]; then
         # The node lists Docker Hub images as docker.io/<name>.
         grep -qxF -e "$img" -e "docker.io/$img" <<<"$node_images" && continue
@@ -106,8 +108,29 @@ kc rollout status deployment/kawa-spacecraft --timeout=600s
 kc rollout status deployment/kawa-tools --timeout=600s
 kc rollout status deployment/kawa-avro-tools --timeout=600s
 
+if [ -n "$METRICS" ]; then
+    step "📈 metrics: Prometheus $PROMETHEUS_VERSION, Grafana $GRAFANA_VERSION"
+    # The config is the repo's metrics/ files, shared with compose. Prometheus scrapes the chart's gateway
+    # Service, whose name differs from the compose service `gateway`.
+    kc create configmap kawa-prometheus --from-literal=prometheus.yml="$(sed "s/gateway:9404/$RELEASE-gateway:9404/" "$DEMO_DIR/metrics/prometheus.yml")" \
+        --dry-run=client -o yaml | kc apply -f - >/dev/null
+    kc create configmap kawa-grafana-datasources --from-file="$DEMO_DIR/metrics/grafana/datasources" --dry-run=client -o yaml | kc apply -f - >/dev/null
+    kc create configmap kawa-grafana-provider --from-file="$DEMO_DIR/metrics/grafana/provider" --dry-run=client -o yaml | kc apply -f - >/dev/null
+    kc create configmap kawa-grafana-dashboards --from-file="$DEMO_DIR/metrics/grafana/dashboards" --dry-run=client -o yaml | kc apply -f - >/dev/null
+    envsubst "$SUBST_VARS_METRICS" < "$DEMO_DIR/k8s/metrics.yaml" | kc apply -f -
+    # A changed ConfigMap does not restart its pods: roll them so a re-run applies new config.
+    kc rollout restart deployment/prometheus deployment/grafana >/dev/null
+    kc rollout status deployment/prometheus --timeout=600s
+    kc rollout status deployment/grafana --timeout=600s
+else
+    kc delete deployment/prometheus deployment/grafana service/prometheus service/grafana \
+        configmap/kawa-prometheus configmap/kawa-grafana-datasources configmap/kawa-grafana-provider \
+        configmap/kawa-grafana-dashboards --ignore-not-found
+fi
+
 step "🟢 running"
 kc get pods -o custom-columns='POD:.metadata.name,IMAGE:.spec.containers[0].image,STATUS:.status.phase'
 printf '\n  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m    then \033[4mhttp://localhost:5173/admin/\033[0m   (admin@kawa / admin)\n' "Open studio:" "make k8s-forward"
 printf '  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m          (systems watches telemetry.alerts)\n' "Alerts:" "make k8s-consume"
+[ -z "$METRICS" ] || printf '  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m    then \033[4mhttp://localhost:3000\033[0m   (Prometheus: :9090)\n' "Metrics:" "make k8s-forward"
 printf '  \033[1;36m%-14s\033[0m \033[1;32m%s\033[0m (k8s-* targets)\n' "More:" "make help"

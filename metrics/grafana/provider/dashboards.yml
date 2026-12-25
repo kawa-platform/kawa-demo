@@ -1,0 +1,7 @@
+# Loads the dashboards in /var/lib/grafana/dashboards (metrics/grafana/dashboards).
+apiVersion: 1
+providers:
+  - name: kawa
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

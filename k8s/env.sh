@@ -10,7 +10,13 @@ MINIKUBE_PROFILE="${MINIKUBE_PROFILE:-kawa-demo}"
 NAMESPACE="${NAMESPACE:-kawa-demo}"
 RELEASE="${RELEASE:-kawa}"
 OPERATOR_RELEASE="${OPERATOR_RELEASE:-kawa-operator}"
+# METRICS=1 (make k8s-up METRICS=1) deploys Prometheus and Grafana as well (k8s/metrics.yaml). METRICS=0 (the
+# default) leaves them out. Normalised here to 1 or empty, so the scripts can test for non-empty.
+[ "${METRICS:-}" = 1 ] || METRICS=
+GRAFANA_ADMIN_PASSWORD="${GRAFANA_ADMIN_PASSWORD:-admin}"
 SUBST_VARS='${KAFKA_IMAGE} ${KAFKA_TOOLS_IMAGE} ${KAFKA_VERSION} ${SCHEMA_REGISTRY_IMAGE} ${SCHEMA_REGISTRY_VERSION}'
+SUBST_VARS_METRICS='${PROMETHEUS_IMAGE} ${PROMETHEUS_VERSION} ${GRAFANA_IMAGE} ${GRAFANA_VERSION} ${GRAFANA_ADMIN_PASSWORD}'
+export GRAFANA_ADMIN_PASSWORD
 # The operator's resource kinds, fully qualified: roles and groups alone would mean Kubernetes RBAC.
 KAWA_KINDS=virtualtopics.kawa-platform.github.io,clients.kawa-platform.github.io,roles.kawa-platform.github.io,groups.kawa-platform.github.io
 mk() { minikube -p "$MINIKUBE_PROFILE" "$@"; }

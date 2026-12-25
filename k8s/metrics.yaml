@@ -1,0 +1,96 @@
+# The metrics stack of make k8s-up METRICS=1: Prometheus scrapes the gateway Service's `metrics` port and
+# Grafana shows the kawa gateway dashboard. Their config is the files in metrics/, which k8s/up.sh turns into
+# the ConfigMaps mounted here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  labels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/part-of: kawa-demo}
+spec:
+  selector: {app.kubernetes.io/name: prometheus}
+  ports:
+    - {name: http, port: 9090, targetPort: 9090}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  labels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/part-of: kawa-demo}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: prometheus}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/part-of: kawa-demo}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: prometheus
+          image: ${PROMETHEUS_IMAGE}:${PROMETHEUS_VERSION}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 9090}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: 9090}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus/prometheus.yml, subPath: prometheus.yml}
+      volumes:
+        - name: config
+          configMap: {name: kawa-prometheus}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  labels: {app.kubernetes.io/name: grafana, app.kubernetes.io/part-of: kawa-demo}
+spec:
+  selector: {app.kubernetes.io/name: grafana}
+  ports:
+    - {name: http, port: 3000, targetPort: 3000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  labels: {app.kubernetes.io/name: grafana, app.kubernetes.io/part-of: kawa-demo}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: grafana}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: grafana, app.kubernetes.io/part-of: kawa-demo}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: grafana
+          image: ${GRAFANA_IMAGE}:${GRAFANA_VERSION}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 3000}
+          env:
+            # Anyone may view; editing needs the admin login (admin / $GRAFANA_ADMIN_PASSWORD, default admin).
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}
+            - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer}
+            - {name: GF_SECURITY_ADMIN_PASSWORD, value: "${GRAFANA_ADMIN_PASSWORD}"}
+            - {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /var/lib/grafana/dashboards/kawa-gateway.json}
+          readinessProbe:
+            httpGet: {path: /api/health, port: 3000}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+          volumeMounts:
+            - {name: datasources, mountPath: /etc/grafana/provisioning/datasources}
+            - {name: provider, mountPath: /etc/grafana/provisioning/dashboards}
+            - {name: dashboards, mountPath: /var/lib/grafana/dashboards}
+      volumes:
+        - name: datasources
+          configMap: {name: kawa-grafana-datasources}
+        - name: provider
+          configMap: {name: kawa-grafana-provider}
+        - name: dashboards
+          configMap: {name: kawa-grafana-dashboards}

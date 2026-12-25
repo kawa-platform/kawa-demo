@@ -16,6 +16,7 @@ and **governance rules**, with live data. There are two ways to run it, and both
 | Studio        | http://localhost:5173/admin/          | `make k8s-forward`, then http://localhost:5173/admin/ |
 | Kafka clients | `localhost:9092`, or `make consume …` | `make k8s-consume …` (inside the cluster)             |
 | Stop          | `make compose-down`                   | `make k8s-down`                                       |
+| Metrics       | add `METRICS=1` (see [Metrics](#metrics)) | add `METRICS=1`                                       |
 
 Studio login: `admin@kawa` / `admin`. For another password, set `KAWA_ADMIN_PASSWORD`, e.g.
 `KAWA_ADMIN_PASSWORD=s3cret make compose-up`. The gateway creates the admin user with it on its
@@ -305,10 +306,47 @@ make k8s-ps
 minikube delete -p kawa-demo
 ```
 
+## Metrics
+
+The gateway serves Prometheus metrics on a port of its own, 9404 (`metrics.port` in the gateway config), so
+`curl localhost:9404/metrics` works on Compose. To see them in Prometheus and Grafana, start the demo with the
+flag `METRICS=1`. `METRICS=0`, the default, leaves them out, and re-running `compose-up` or `k8s-up` without
+`METRICS=1` removes a stack that an earlier run started.
+
+```bash
+make compose-up METRICS=1       # minikube: make k8s-up METRICS=1, then make k8s-forward
+```
+
+|            | URL                   | Login                                                                 |
+|------------|-----------------------|-----------------------------------------------------------------------|
+| Grafana    | http://localhost:3000 | none to view; to edit, `admin` / `admin` (`GRAFANA_ADMIN_PASSWORD` sets it) |
+| Prometheus | http://localhost:9090 |                                                                       |
+
+Grafana opens on the **kawa gateway** dashboard, which Prometheus feeds every 5 seconds:
+
+- **Requests per second** by Kafka api and result (`routed`, `forwarded`, `short-circuited`, `answered-locally`, `rejected-unauthenticated`).
+- **Error responses per second** by api. It stays at 0 until a request fails, e.g. a client with a wrong password.
+- **p99 latency per api.**
+- **Active connections** from clients and to brokers.
+- **Bytes per second** in and out.
+- **JVM heap** used against its maximum.
+
+The spacecraft streams telemetry from the start, so the panels fill by themselves. Generate more traffic with the
+[client commands](#the-client-commands), e.g. `make consume`, `make send` or `make avro`. The Prometheus and Grafana
+config is in [`metrics/`](metrics), shared by both setups. `make compose-down` and `make k8s-down` remove the metrics
+stack too.
+
+`metrics.port` is always in the gateway config, so the demo needs a gateway that knows it, even with metrics off.
+The pinned version does not: until a release does, run with `GATEWAY_VERSION=local` (set `GATEWAY_SRC` if your
+checkout is not `../kawa-gateway`). On minikube, Prometheus also needs the Service's `metrics` port: that chart
+change is merged to kawa-charts `main` but not released, so use `KAWA_CHART=../kawa-charts/charts/kawa`, e.g.
+`make k8s-up METRICS=1 GATEWAY_VERSION=local KAWA_CHART=../kawa-charts/charts/kawa`.
+
 ## Layout
 
 | Path                        | What                                                                                                                                  |
 |-----------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| `metrics/`                  | Prometheus config and the Grafana datasource, dashboard provisioning and the kawa gateway dashboard, for both setups (`METRICS=1`)    |
 | `versions.env`              | Image and version of every component                                                                                                  |
 | `Makefile`                  | Every entry point (`make help`)                                                                                                       |
 | `config/gateway.yaml`       | Startup config of the Compose gateway (minikube: the chart renders it)                                                                |

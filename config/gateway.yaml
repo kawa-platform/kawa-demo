@@ -19,6 +19,11 @@ advertised:
   host: localhost
   port: 9092
 
+# /metrics (Prometheus) on a port of its own, so the admin API does not serve it. Published on
+# localhost:9404; the metrics stack (make compose-up METRICS=1) scrapes it.
+metrics:
+  port: 9404
+
 admin:
   enabled: true
   host: 0.0.0.0
