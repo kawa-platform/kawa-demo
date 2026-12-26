@@ -107,16 +107,62 @@
       ]
     },
     {
-      "id": 3,
+      "id": 7,
       "type": "timeseries",
-      "title": "p99 latency per api",
-      "description": "",
+      "title": "p99 latency added by kawa per api",
+      "description": "The time kawa itself adds to a request: the total minus the time spent on the network to Kafka and in Kafka. Requests kawa answers itself, such as ApiVersions, count in full. Needs a gateway that exposes kawa_request_gateway_duration_seconds.",
       "datasource": {
         "type": "prometheus",
         "uid": "kawa-prometheus"
       },
       "gridPos": {
         "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "kawa-prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (api, le) (rate(kawa_request_gateway_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "{{api}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "p99 total latency per api (including Kafka)",
+      "description": "From the gateway receiving a request to writing the response, including the time Kafka takes. Fetch waits up to 500 ms for new records, so about 0.5 s is normal for an idle consumer.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "kawa-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
         "y": 8,
         "w": 12,
         "h": 8
@@ -162,8 +208,8 @@
         "uid": "kawa-prometheus"
       },
       "gridPos": {
-        "x": 12,
-        "y": 8,
+        "x": 0,
+        "y": 16,
         "w": 12,
         "h": 8
       },
@@ -217,7 +263,7 @@
         "uid": "kawa-prometheus"
       },
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 16,
         "w": 12,
         "h": 8
@@ -272,9 +318,9 @@
         "uid": "kawa-prometheus"
       },
       "gridPos": {
-        "x": 12,
-        "y": 16,
-        "w": 12,
+        "x": 0,
+        "y": 24,
+        "w": 24,
         "h": 8
       },
       "fieldConfig": {
