@@ -1,9 +1,9 @@
 # kawa-demo
 
-Mission control on the kawa platform. A spacecraft streams telemetry and state vectors through **kawa gateway** into
-Kafka. Each flight controller's console gets exactly the view it needs, and
-only the flight director may uplink commands to the crew. Governance keeps the mission's topics in
-order, and everything is managed from **kawa studio**.
+Mission control on the kawa platform. A spacecraft streams telemetry through **kawa gateway** into Kafka, and
+sends state vectors the same way on demand. Each flight controller's console gets exactly the view it needs, and
+only the flight director may uplink commands to the crew. Governance keeps the mission's topics in order, and
+everything is managed from **kawa studio**.
 
 ![Mission control: the spacecraft streams through kawa gateway, which serves filtered and transformed virtual topics to the systems and navigator consoles and lets only the flight director uplink commands](docs/mission-control.svg)
 
@@ -13,8 +13,8 @@ and **governance rules**, with live data. There are two ways to run it, and both
 |               | Docker Compose                        | minikube                                              |
 |---------------|---------------------------------------|-------------------------------------------------------|
 | Start         | `make compose-up`                     | `make k8s-up`                                         |
-| Studio        | http://localhost:5173/admin/          | `make k8s-forward`, then http://localhost:5173/admin/ |
-| Kafka clients | `localhost:9092`, or `make consume …` | `make k8s-consume …` (inside the cluster)             |
+| Studio        | http://localhost:5173/admin/          | `make k8s-forward-web`, then http://localhost:5173/admin/ |
+| Kafka clients | `localhost:9092`, or `make systems-consume-alerts` | `make k8s-systems-consume-alerts` (inside the cluster) |
 | Stop          | `make compose-down`                   | `make k8s-down`                                       |
 | Metrics       | add `METRICS=1` (see [Metrics](#metrics)) | add `METRICS=1`                                       |
 
@@ -74,28 +74,37 @@ custom resources in [`k8s/mission-control.yaml`](k8s/mission-control.yaml).
 
 ## The client commands
 
-The Kafka client targets run Kafka's own CLI in a container, as one of the SASL clients. Every
-parameter has a default, and you can set any of them on the command line:
+The Kafka client targets run Kafka's own CLI in a container, as one of the SASL clients. A target
+named after a client always runs as that client, on the topic its name says:
 
-| Target | What it does | Parameters (default) |
+| Target | Who does what | Parameters (default) |
 |---|---|---|
-| `make consume` | consume a topic through the gateway, as a client | `CLIENT` (`systems`), `TOPIC` (`telemetry.alerts`), `GROUP` (`<client>.console`), `MAX` (no limit; with `MAX`, also stop after `MAX_WAIT` seconds, `30`) |
-| `make send` | produce one command through the gateway, as a client | `CLIENT` (`director`), `TOPIC` (`commands.uplink`) |
-| `make kafka-consume` | consume from the broker directly, with no gateway, filters or RBAC | `TOPIC` (`telemetry.raw`), `MAX` |
-| `make topic` | create a topic through the gateway, so governance applies | `NAME`, `PARTITIONS` (`3`), `CONFIGS` (`key=value,...`), `CLIENT` (`director`) |
-| `make commands` | follow the spacecraft, which receives what's uplinked to `commands.uplink` | |
-| `make alerts-v2` / `make alerts-v1` | change the `telemetry.alerts` transformations live (more headers, a renamed and a defaulted field) / restore them | |
-| `make avro` | produce Avro state vectors as `spacecraft`, then read `navigation.artemis` (served as JSON) as `navigator` | |
+| `make spacecraft-produce-navigation` | `spacecraft` produces Avro state vectors to `navigation.raw` | |
+| `make navigator-consume-artemis-navigation` | `navigator` consumes `navigation.artemis` (served as JSON) | `GROUP` (`navigator.trajectory`), `MAX`, `MAX_WAIT` |
+| `make systems-consume-alerts` | `systems` consumes `telemetry.alerts` | `GROUP` (`systems.console`), `MAX`, `MAX_WAIT` |
+| `make director-produce-command` | `director` produces a command to `commands.uplink` | |
+| `make spacecraft-consume-commands` | follow what `spacecraft` consumes from `commands.uplink` | |
+| `make director-create-topic` | `director` creates a topic, so governance applies | `NAME`, `PARTITIONS` (`3`), `CONFIGS` (`key=value,...`) |
+| `make topics` | list the topics the gateway advertises to a client | `CLIENT` (`director`) |
+| `make client-consume-topic` | any client consumes any topic through the gateway | `CLIENT` and `TOPIC` (required), `GROUP` (`<client>.console`), `MAX`, `MAX_WAIT` |
+| `make client-produce-command` | any client produces a command to any topic through the gateway | `CLIENT` and `TOPIC` (required) |
+| `make kafka-consume-without-gateway` | consume from the broker directly, with no gateway, filters or RBAC | `TOPIC` (`telemetry.raw`), `MAX` |
+| `make gateway-change-alerts` / `make gateway-restore-alerts` | change the `telemetry.alerts` transformations live (more headers, a renamed and a defaulted field) / restore them | |
+
+`MAX` has no limit by default; with `MAX`, a consume also stops after `MAX_WAIT` seconds (`30`).
+On Compose these commands use the running gateway and never start or recreate it, so run
+`make compose-up` first.
 
 For example, the navigator trying to read the systems engineer's topic gets nothing, because RBAC
 hides `telemetry.alerts` from it. After 30 seconds it stops with *"navigator cannot see
 telemetry.alerts"*:
 
 ```bash
-make consume CLIENT=navigator TOPIC=telemetry.alerts MAX=1
+make client-consume-topic CLIENT=navigator TOPIC=telemetry.alerts MAX=1
 ```
 
-On minikube the same targets have a `k8s-` prefix and take the same parameters.
+On minikube the same targets have a `k8s-` prefix and take the same parameters. `make topics` has no
+minikube version.
 
 ## Walkthrough (Compose)
 
@@ -108,19 +117,19 @@ make compose-up
 2. **The alerts console.** The systems engineer consumes `telemetry.alerts` and sees only the
    warnings and criticals, not the nominal readings, each as a one-line alert:
    ```bash
-   make consume CLIENT=systems TOPIC=telemetry.alerts
+   make systems-consume-alerts
    ```
    To check that nominal and caution readings are produced too, read the physical topic
    `telemetry.raw` from the broker itself, bypassing the gateway:
    ```bash
-   make kafka-consume TOPIC=telemetry.raw
+   make kafka-consume-without-gateway TOPIC=telemetry.raw
    ```
 3. **Change a view live.** Keep the systems engineer's consumer from step 2 running. In another
    terminal, change the `telemetry.alerts` transformations: `met` is renamed to `missionElapsedSec`
    (`renameField`), the alert gets `"acknowledged": false` (`defaultField`), and two headers are added
    (`setHeader`):
    ```bash
-   make alerts-v2
+   make gateway-change-alerts
    ```
    The running consumer gets the new shape from its next fetch, with no restart and nothing rewritten in
    `telemetry.raw`:
@@ -129,32 +138,35 @@ make compose-up
    ```
    Studio shows the new steps under topics. To restore the original transformations:
    ```bash
-   make alerts-v1
+   make gateway-restore-alerts
    ```
 4. **Commands and RBAC.** Only the flight director talks to the spacecraft. The director uplinks a
    burn command to `commands.uplink`:
    ```bash
-   make send CLIENT=director TOPIC=commands.uplink
+   make director-produce-command
    ```
    The spacecraft consumes `commands.uplink` and prints each command it receives:
    ```bash
-   make commands
+   make spacecraft-consume-commands
    ```
    When the systems engineer tries the same, the gateway hides `commands.uplink` from it, and the
    produce times out with *"not present in metadata"*:
    ```bash
-   make send CLIENT=systems TOPIC=commands.uplink
+   make client-produce-command CLIENT=systems TOPIC=commands.uplink
    ```
    A consumer group outside the client's own `systems.*` is refused with
    `GroupAuthorizationException`:
    ```bash
-   make consume CLIENT=systems TOPIC=telemetry.alerts GROUP=other
+   make client-consume-topic CLIENT=systems TOPIC=telemetry.alerts GROUP=other
    ```
-5. **Avro to JSON.** The spacecraft produces eight Avro state vectors to `navigation.raw`. Then the
-   navigator consumes `navigation.artemis` with the plain console consumer and gets only the four for
-   artemis-3, as JSON without `craft`:
+5. **Avro to JSON.** The spacecraft produces eight Avro state vectors to `navigation.raw`:
    ```bash
-   make avro
+   make spacecraft-produce-navigation
+   ```
+   Then the navigator consumes `navigation.artemis` with the plain console consumer and gets only the
+   four for artemis-3, as JSON without `craft`:
+   ```bash
+   make navigator-consume-artemis-navigation MAX=4
    ```
 6. **Governance.** `make compose-up` loads these rules right after gateway-init:
     - topic names are `<domain>.<name>`, with domain one of telemetry, navigation, commands, comms
@@ -165,30 +177,30 @@ make compose-up
 
    After editing [`scripts/governance.sh`](scripts/governance.sh), reload them with:
    ```bash
-   make governance
+   make gateway-reload-governance
    ```
    Try them, creating topics as the director. `comms.loop-a` is created:
    ```bash
-   make topic CLIENT=director NAME=comms.loop-a
+   make director-create-topic NAME=comms.loop-a
    ```
    These three are rejected with `PolicyViolationException`, one per rule:
    ```bash
-   make topic CLIENT=director NAME=Houston
+   make director-create-topic NAME=Houston
    ```
    ```bash
-   make topic CLIENT=director NAME=payload.big PARTITIONS=5
+   make director-create-topic NAME=payload.big PARTITIONS=5
    ```
    ```bash
-   make topic CLIENT=director NAME=commands.abort CONFIGS=retention.ms=60000
+   make director-create-topic NAME=commands.abort CONFIGS=retention.ms=60000
    ```
    A consumer group named against the rule gets `InvalidGroupIdException`:
    ```bash
-   make consume CLIENT=systems TOPIC=telemetry.alerts GROUP=systems.Bad_Name
+   make client-consume-topic CLIENT=systems TOPIC=telemetry.alerts GROUP=systems.Bad_Name
    ```
    The rules also show up in Studio under governance.
 7. **The admin API directly:**
    ```bash
-   export KAWA_TOKEN=$(make -s token)
+   export KAWA_TOKEN=$(make -s admin-token)
    ```
    ```bash
    curl -s -H "Authorization: Bearer $KAWA_TOKEN" localhost:8080/topics | jq
@@ -224,7 +236,7 @@ Re-run it to roll out new versions.
 To open Studio, start the port-forwards and keep them running in their own terminal:
 
 ```bash
-make k8s-forward
+make k8s-forward-web
 ```
 
 Studio is then at http://localhost:5173/admin/. The admin API is forwarded to `localhost:8080`,
@@ -233,43 +245,47 @@ because the studio rc image calls it there from the browser.
 The walkthrough steps match the Compose ones, with a `k8s-` prefix and the same parameters:
 
 ```bash
-make k8s-consume CLIENT=systems TOPIC=telemetry.alerts
+make k8s-systems-consume-alerts
 ```
 
 ```bash
-make k8s-kafka-consume TOPIC=telemetry.raw
+make k8s-kafka-consume-without-gateway TOPIC=telemetry.raw
 ```
 
 ```bash
-make k8s-send CLIENT=director TOPIC=commands.uplink
+make k8s-director-produce-command
 ```
 
 ```bash
-make k8s-commands
+make k8s-spacecraft-consume-commands
 ```
 
 ```bash
-make k8s-send CLIENT=systems TOPIC=commands.uplink
+make k8s-client-produce-command CLIENT=systems TOPIC=commands.uplink
 ```
 
 ```bash
-make k8s-alerts-v2
+make k8s-gateway-change-alerts
 ```
 
 ```bash
-make k8s-alerts-v1
+make k8s-gateway-restore-alerts
 ```
 
 ```bash
-make k8s-avro
+make k8s-spacecraft-produce-navigation
 ```
 
 ```bash
-make k8s-governance
+make k8s-navigator-consume-artemis-navigation MAX=4
 ```
 
 ```bash
-make k8s-topic CLIENT=director NAME=Houston
+make k8s-gateway-reload-governance
+```
+
+```bash
+make k8s-director-create-topic NAME=Houston
 ```
 
 ### Mission control as Kubernetes resources
@@ -287,9 +303,9 @@ To change mission control, edit [`k8s/mission-control.yaml`](k8s/mission-control
 kubectl --context kawa-demo -n kawa-demo apply -f k8s/mission-control.yaml
 ```
 
-`make k8s-alerts-v2` is the minikube version of walkthrough step 3: it patches the `telemetry.alerts` resource
+`make k8s-gateway-change-alerts` is the minikube version of walkthrough step 3: it patches the `telemetry.alerts` resource
 with [`k8s/alerts-v2.yaml`](k8s/alerts-v2.yaml), and the operator writes the change to the gateway.
-`make k8s-alerts-v1` re-applies `k8s/mission-control.yaml`.
+`make k8s-gateway-restore-alerts` re-applies `k8s/mission-control.yaml`.
 
 Studio shows the same topics, clients and RBAC. The operator owns them, so change them in the resources, not in
 Studio: the operator reverts changes made elsewhere.
@@ -314,7 +330,7 @@ flag `METRICS=1`. `METRICS=0`, the default, leaves them out, and re-running `com
 `METRICS=1` removes a stack that an earlier run started.
 
 ```bash
-make compose-up METRICS=1       # minikube: make k8s-up METRICS=1, then make k8s-forward
+make compose-up METRICS=1       # minikube: make k8s-up METRICS=1, then make k8s-forward-web
 ```
 
 |            | URL                   | Login                                                                 |
@@ -331,10 +347,10 @@ Grafana opens on the **kawa gateway** dashboard, which Prometheus feeds every 5 
 - **Bytes per second** in and out.
 - **JVM heap** used against its maximum.
 
-The spacecraft streams telemetry from the start, so the panels fill by themselves. Generate more traffic with the
-[client commands](#the-client-commands), e.g. `make consume`, `make send` or `make avro`. The Prometheus and Grafana
-config is in [`metrics/`](metrics), shared by both setups. `make compose-down` and `make k8s-down` remove the metrics
-stack too.
+The spacecraft streams telemetry from the start, so the panels fill by themselves. Generate more traffic with
+the [client commands](#the-client-commands), e.g. `make systems-consume-alerts`, `make director-produce-command`
+or `make spacecraft-produce-navigation`. The Prometheus and Grafana config is in [`metrics/`](metrics), shared
+by both setups. `make compose-down` and `make k8s-down` remove the metrics stack too.
 
 `metrics.port` is always in the gateway config, so the demo needs a gateway that knows it, even with metrics off.
 The pinned version does not: until a release does, run with `GATEWAY_VERSION=local` (set `GATEWAY_SRC` if your

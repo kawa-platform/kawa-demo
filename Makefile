@@ -14,21 +14,29 @@ export $(VERSION_VARS)
 
 COMPOSE := docker compose -f compose/docker-compose.yml --env-file versions.env
 
-CLIENT ?= systems
-TOPIC ?= telemetry.alerts
-
-SEND_CLIENT = $(if $(filter command line environment,$(origin CLIENT)),$(CLIENT),director)
-KAFKA_TOPIC = $(if $(filter command line environment,$(origin TOPIC)),$(TOPIC),telemetry.raw)
-KAFKA_CONSUME = /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic $(KAFKA_TOPIC) \
-	--from-beginning --property print.timestamp=true $(if $(MAX),--max-messages $(MAX) --timeout-ms 15000)
-SEND_TOPIC = $(if $(filter command line environment,$(origin TOPIC)),$(TOPIC),commands.uplink)
-
 MAX ?=
 GROUP ?=
 MAX_WAIT ?= 30
 NAME ?=
 PARTITIONS ?= 3
 CONFIGS ?=
+
+# Every tool run uses the running gateway: --no-deps, so it never starts or recreates it.
+COMPOSE_RUN = $(COMPOSE) run --rm --no-deps
+
+# $(call consume,CLIENT,TOPIC[,default GROUP]) and $(call produce,CLIENT,TOPIC), through the gateway.
+consume = $(COMPOSE_RUN) -e CLIENT=$(1) -e TOPIC=$(2) -e MAX=$(MAX) -e MAX_WAIT=$(MAX_WAIT) -e GROUP=$(or $(GROUP),$(3)) tools /bin/sh /demo/scripts/consume.sh
+produce = $(COMPOSE_RUN) -e CLIENT=$(1) -e TOPIC=$(2) tools /bin/sh /demo/scripts/send.sh
+k8s-consume = $(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(1) TOPIC=$(2) MAX=$(MAX) MAX_WAIT=$(MAX_WAIT) GROUP=$(or $(GROUP),$(3)) /bin/sh /demo/scripts/consume.sh
+k8s-produce = $(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(1) TOPIC=$(2) /bin/sh /demo/scripts/send.sh
+
+# $(call require-client-topic,EXAMPLE): stops the client-... targets, also under make -n.
+require-client-topic = $(if $(and $(CLIENT),$(TOPIC)),,$(error $@: missing $(strip $(if $(CLIENT),,CLIENT) $(if $(TOPIC),,TOPIC)), e.g. make $@ $(1)))
+
+# The topic kafka-consume-without-gateway reads, straight from the broker.
+KAFKA_TOPIC = $(or $(TOPIC),telemetry.raw)
+KAFKA_CONSUME = /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic $(KAFKA_TOPIC) \
+	--from-beginning --property print.timestamp=true $(if $(MAX),--max-messages $(MAX) --timeout-ms 15000)
 
 KAWA_IMAGES = $(GATEWAY_IMAGE):$(GATEWAY_VERSION) $(STUDIO_IMAGE):$(STUDIO_VERSION)
 # Components whose version is `local`: built from *_SRC before compose-up / k8s-up.
@@ -48,7 +56,7 @@ endif
 
 .PHONY: help
 help: ## List the targets
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2} /^## / {printf "\n%s\n", substr($$0, 4)}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  \033[36m%-42s\033[0m %s\n", $$1, $$2} /^## / {printf "\n%s\n", substr($$0, 4)}' $(MAKEFILE_LIST)
 
 ## Versions
 .PHONY: versions
@@ -87,12 +95,12 @@ compose-up: $(LOCAL_BUILDS) ## Start mission control on compose (Kafka, schema r
 	@echo
 	@echo "  🖥️  kawa studio   http://localhost:5173/admin/   (admin@kawa / $${KAWA_ADMIN_PASSWORD:-admin})"
 	@echo "  📡 gateway      localhost:9092 (SASL PLAIN: spacecraft, director, systems, navigator / <name>-secret)"
-	@echo "  🔧 admin API     http://localhost:8080          (token: make token)"
+	@echo "  🔧 admin API     http://localhost:8080          (token: make admin-token)"
 	@echo "  📈 metrics       http://localhost:9404/metrics"
 	$(if $(METRICS_ON),@echo "  📊 grafana       http://localhost:3000          (viewer without login; admin / $${GRAFANA_ADMIN_PASSWORD:-admin} to edit)")
 	$(if $(METRICS_ON),@echo "  🔥 prometheus    http://localhost:9090")
 	@echo
-	@echo "  👉 next: make consume   (systems watches telemetry alerts)   |   make help"
+	@echo "  👉 next: make systems-consume-alerts   (systems watches telemetry alerts)   |   make help"
 
 .PHONY: compose-down
 compose-down: ## Stop the compose demo and delete its data
@@ -102,71 +110,84 @@ compose-down: ## Stop the compose demo and delete its data
 compose-ps: ## Show the compose demo's containers and their images
 	$(COMPOSE) ps -a --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
 
-.PHONY: compose-logs
-compose-logs: ## Follow the gateway's logs
+.PHONY: compose-gateway-logs
+compose-gateway-logs: ## Follow the gateway's logs
 	$(COMPOSE) logs -f gateway
 
-.PHONY: token
-token: ## Print an admin API access token (export KAWA_TOKEN=$(make -s token))
+.PHONY: admin-token
+admin-token: ## Print an admin API access token for admin@kawa (export KAWA_TOKEN=$(make -s admin-token))
 	@ADMIN_URL=$${ADMIN_URL:-http://localhost:8080} scripts/token.sh
 
 .PHONY: gateway-init
 gateway-init: ## Re-run the mission control gateway setup (virtual topics, clients, RBAC)
-	$(COMPOSE) run --rm admin /demo/scripts/gateway-init.sh
+	$(COMPOSE_RUN) admin /demo/scripts/gateway-init.sh
 
-.PHONY: governance
-governance: ## Reload the governance rules (compose-up loads them already), e.g. after editing governance.sh
-	$(COMPOSE) run --rm admin /demo/scripts/governance.sh
+.PHONY: gateway-reload-governance
+gateway-reload-governance: ## Load the governance rules into the gateway again, e.g. after editing governance.sh
+	$(COMPOSE_RUN) admin /demo/scripts/governance.sh
 
-.PHONY: commands
-commands: ## Follow the commands the spacecraft receives (what make send uplinks)
+.PHONY: gateway-change-alerts
+gateway-change-alerts: ## Change the telemetry.alerts transformations in the gateway, live
+	$(COMPOSE_RUN) admin /demo/scripts/alerts-v2.sh
+
+.PHONY: gateway-restore-alerts
+gateway-restore-alerts: ## Restore the original telemetry.alerts transformations (re-runs gateway-init)
+	$(COMPOSE_RUN) admin /demo/scripts/gateway-init.sh
+
+.PHONY: spacecraft-produce-navigation
+spacecraft-produce-navigation: ## spacecraft produces Avro state vectors to navigation.raw
+	@$(COMPOSE_RUN) -e CLIENT=spacecraft -e TOPIC=navigation.raw avro /demo/scripts/produce-state-vectors.sh
+
+.PHONY: navigator-consume-artemis-navigation
+navigator-consume-artemis-navigation: ## navigator consumes navigation.artemis (served as JSON); MAX=n to stop after n
+	@$(call consume,navigator,navigation.artemis,navigator.trajectory)
+
+.PHONY: systems-consume-alerts
+systems-consume-alerts: ## systems consumes telemetry.alerts; MAX=n to stop after n
+	@$(call consume,systems,telemetry.alerts)
+
+.PHONY: director-produce-command
+director-produce-command: ## director produces a command to commands.uplink
+	@$(call produce,director,commands.uplink)
+
+.PHONY: spacecraft-consume-commands
+spacecraft-consume-commands: ## Follow what spacecraft consumes from commands.uplink
 	$(COMPOSE) logs -f --no-log-prefix spacecraft
 
-.PHONY: consume
-consume: ## Consume TOPIC (default telemetry.alerts) as CLIENT (default systems); MAX=n to stop after n
-	@$(COMPOSE) run --rm -e CLIENT=$(CLIENT) -e TOPIC=$(TOPIC) -e MAX=$(MAX) -e MAX_WAIT=$(MAX_WAIT) -e GROUP=$(GROUP) tools /bin/sh /demo/scripts/consume.sh
-
-.PHONY: kafka-consume
-kafka-consume: ## Consume TOPIC (default telemetry.raw) from the broker directly, bypassing the gateway
-	@echo "consuming $(KAFKA_TOPIC) from the broker directly (no gateway: no filters, no RBAC)" >&2
-	@$(COMPOSE) run --rm tools $(KAFKA_CONSUME)
-
-.PHONY: send
-send: ## Uplink a command to TOPIC (default commands.uplink) as CLIENT (default director); try CLIENT=systems
-	@$(COMPOSE) run --rm -e CLIENT=$(SEND_CLIENT) -e TOPIC=$(SEND_TOPIC) tools /bin/sh /demo/scripts/send.sh
+.PHONY: director-create-topic
+director-create-topic: ## director creates topic NAME (PARTITIONS=3, CONFIGS=k=v,...), so governance applies
+	@$(COMPOSE_RUN) -e CLIENT=director -e NAME=$(NAME) -e PARTITIONS=$(PARTITIONS) -e CONFIGS=$(CONFIGS) tools /bin/sh /demo/scripts/create-topic.sh
 
 .PHONY: topics
 topics: ## List the topics the gateway advertises to CLIENT (default director)
-	@$(COMPOSE) run --rm -e CLIENT=$(SEND_CLIENT) tools /bin/sh /demo/scripts/list-topics.sh
+	@$(COMPOSE_RUN) -e CLIENT=$(or $(CLIENT),director) tools /bin/sh /demo/scripts/list-topics.sh
 
-.PHONY: topic
-topic: ## Create topic NAME (PARTITIONS=3, CONFIGS=k=v,...) as director, so governance applies
-	@$(COMPOSE) run --rm -e CLIENT=$(SEND_CLIENT) -e NAME=$(NAME) -e PARTITIONS=$(PARTITIONS) -e CONFIGS=$(CONFIGS) tools /bin/sh /demo/scripts/create-topic.sh
+.PHONY: client-consume-topic
+client-consume-topic: ## CLIENT consumes TOPIC through the gateway (both required); MAX=n, GROUP=g
+	$(call require-client-topic,CLIENT=systems TOPIC=telemetry.alerts)
+	@$(call consume,$(CLIENT),$(TOPIC))
 
-.PHONY: alerts-v2
-alerts-v2: ## Change the telemetry.alerts transformations live: two more headers, a renamed and a defaulted field
-	$(COMPOSE) run --rm admin /demo/scripts/alerts-v2.sh
+.PHONY: client-produce-command
+client-produce-command: ## CLIENT produces a command to TOPIC through the gateway (both required)
+	$(call require-client-topic,CLIENT=director TOPIC=commands.uplink)
+	@$(call produce,$(CLIENT),$(TOPIC))
 
-.PHONY: alerts-v1
-alerts-v1: ## Restore the original telemetry.alerts transformations (re-runs gateway-init)
-	$(COMPOSE) run --rm admin /demo/scripts/gateway-init.sh
-
-.PHONY: avro
-avro: ## Produce Avro state vectors to navigation.raw, then read navigation.artemis (served as JSON) as navigator
-	@$(COMPOSE) run --rm avro /demo/scripts/produce-state-vectors.sh
-	@$(MAKE) --no-print-directory consume CLIENT=navigator TOPIC=navigation.artemis GROUP=navigator.trajectory MAX=4
+.PHONY: kafka-consume-without-gateway
+kafka-consume-without-gateway: ## Consume TOPIC (default telemetry.raw) from the Kafka broker, bypassing the gateway
+	@echo "consuming $(KAFKA_TOPIC) from the broker directly (no gateway: no filters, no RBAC)" >&2
+	@$(COMPOSE_RUN) tools $(KAFKA_CONSUME)
 
 ## Minikube
 .PHONY: k8s-up
 k8s-up: $(LOCAL_BUILDS) ## Start mission control on minikube (Kafka, schema registry, kawa and kawa-operator charts, telemetry); METRICS=1 adds Prometheus and Grafana, METRICS=0 (default) removes them
 	METRICS=$(METRICS_ON) k8s/up.sh
 
-.PHONY: k8s-forward
-k8s-forward: ## Port-forward studio (5173), the admin API (8080) and, if deployed, Grafana (3000) and Prometheus (9090) from minikube
+.PHONY: k8s-forward-web
+k8s-forward-web: ## Port-forward studio (5173), the admin API (8080) and, if deployed, Grafana (3000) and Prometheus (9090)
 	k8s/forward.sh
 
-.PHONY: k8s-gateway-forward
-k8s-gateway-forward: ## Port-forward the gateway's external Kafka listener to localhost:9092 (Ctrl-C to stop)
+.PHONY: k8s-forward-kafka
+k8s-forward-kafka: ## Port-forward the gateway's external Kafka listener to localhost:9092 (Ctrl-C to stop)
 	$(KC) port-forward deploy/kawa-gateway 9092:9093
 
 KC = kubectl --context $${MINIKUBE_PROFILE:-kawa-demo} -n kawa-demo
@@ -176,51 +197,64 @@ KC_EXEC = $(KC) exec $$([ -t 0 ] && echo -it || echo -i)
 k8s-ps: ## Show the minikube demo's pods and their images
 	$(KC) get pods -o custom-columns='POD:.metadata.name,IMAGE:.spec.containers[0].image,STATUS:.status.phase'
 
-.PHONY: k8s-token
-k8s-token: ## Print an admin API access token for the minikube gateway
+.PHONY: k8s-admin-token
+k8s-admin-token: ## Print an admin API access token for the minikube gateway
 	@k8s/admin.sh token.sh
 
 .PHONY: k8s-resources
 k8s-resources: ## Show mission control's operator resources (virtual topics, clients, roles, groups) and their status
 	@$(KC) get $$(source k8s/env.sh && echo $$KAWA_KINDS) -o wide
 
-.PHONY: k8s-governance
-k8s-governance: ## Reload the governance rules on minikube
+.PHONY: k8s-gateway-reload-governance
+k8s-gateway-reload-governance: ## Load the governance rules into the gateway again
 	k8s/admin.sh governance.sh
 
-.PHONY: k8s-commands
-k8s-commands: ## Follow the commands the spacecraft receives, on minikube
-	$(KC) logs -f deploy/kawa-spacecraft
-
-.PHONY: k8s-consume
-k8s-consume: ## Consume TOPIC as CLIENT on minikube (like make consume)
-	@$(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(CLIENT) TOPIC=$(TOPIC) MAX=$(MAX) MAX_WAIT=$(MAX_WAIT) GROUP=$(GROUP) /bin/sh /demo/scripts/consume.sh
-
-.PHONY: k8s-kafka-consume
-k8s-kafka-consume: ## Consume TOPIC (default telemetry.raw) from the broker directly on minikube
-	@echo "consuming $(KAFKA_TOPIC) from the broker directly (no gateway: no filters, no RBAC)" >&2
-	@$(KC_EXEC) deploy/kawa-tools -- $(KAFKA_CONSUME)
-
-.PHONY: k8s-send
-k8s-send: ## Uplink a command (like make send) on minikube
-	@$(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(SEND_CLIENT) TOPIC=$(SEND_TOPIC) /bin/sh /demo/scripts/send.sh
-
-.PHONY: k8s-topic
-k8s-topic: ## Create topic NAME through the gateway on minikube, so governance applies
-	@$(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(SEND_CLIENT) NAME=$(NAME) PARTITIONS=$(PARTITIONS) CONFIGS=$(CONFIGS) /bin/sh /demo/scripts/create-topic.sh
-
-.PHONY: k8s-alerts-v2
-k8s-alerts-v2: ## Change the telemetry.alerts transformations live on minikube (patches the VirtualTopic)
+.PHONY: k8s-gateway-change-alerts
+k8s-gateway-change-alerts: ## Change the telemetry.alerts transformations live (patches the VirtualTopic)
 	$(KC) patch virtualtopic telemetry.alerts --type merge --patch-file k8s/alerts-v2.yaml
 
-.PHONY: k8s-alerts-v1
-k8s-alerts-v1: ## Restore the original telemetry.alerts transformations on minikube (re-applies mission-control.yaml)
+.PHONY: k8s-gateway-restore-alerts
+k8s-gateway-restore-alerts: ## Restore the original telemetry.alerts transformations (re-applies mission-control.yaml)
 	$(KC) apply -f k8s/mission-control.yaml
 
-.PHONY: k8s-avro
-k8s-avro: ## Produce Avro state vectors, then read navigation.artemis (served as JSON) as navigator, on minikube
-	@$(KC) exec deploy/kawa-avro-tools -- /demo/scripts/produce-state-vectors.sh
-	@$(MAKE) --no-print-directory k8s-consume CLIENT=navigator TOPIC=navigation.artemis GROUP=navigator.trajectory MAX=4
+.PHONY: k8s-spacecraft-produce-navigation
+k8s-spacecraft-produce-navigation: ## spacecraft produces Avro state vectors to navigation.raw
+	@$(KC) exec deploy/kawa-avro-tools -- env CLIENT=spacecraft TOPIC=navigation.raw /demo/scripts/produce-state-vectors.sh
+
+.PHONY: k8s-navigator-consume-artemis-navigation
+k8s-navigator-consume-artemis-navigation: ## navigator consumes navigation.artemis (served as JSON); MAX=n
+	@$(call k8s-consume,navigator,navigation.artemis,navigator.trajectory)
+
+.PHONY: k8s-systems-consume-alerts
+k8s-systems-consume-alerts: ## systems consumes telemetry.alerts; MAX=n to stop after n
+	@$(call k8s-consume,systems,telemetry.alerts)
+
+.PHONY: k8s-director-produce-command
+k8s-director-produce-command: ## director produces a command to commands.uplink
+	@$(call k8s-produce,director,commands.uplink)
+
+.PHONY: k8s-spacecraft-consume-commands
+k8s-spacecraft-consume-commands: ## Follow what spacecraft consumes from commands.uplink
+	$(KC) logs -f deploy/kawa-spacecraft
+
+.PHONY: k8s-director-create-topic
+k8s-director-create-topic: ## director creates topic NAME through the gateway, so governance applies
+	@$(KC_EXEC) deploy/kawa-tools -- env CLIENT=director NAME=$(NAME) PARTITIONS=$(PARTITIONS) CONFIGS=$(CONFIGS) /bin/sh /demo/scripts/create-topic.sh
+
+.PHONY: k8s-client-consume-topic
+k8s-client-consume-topic: ## CLIENT consumes TOPIC through the gateway (both required); MAX=n, GROUP=g
+	$(call require-client-topic,CLIENT=systems TOPIC=telemetry.alerts)
+	@$(call k8s-consume,$(CLIENT),$(TOPIC))
+
+.PHONY: k8s-client-produce-command
+k8s-client-produce-command: ## CLIENT produces a command to TOPIC through the gateway (both required)
+	$(call require-client-topic,CLIENT=director TOPIC=commands.uplink)
+	@$(call k8s-produce,$(CLIENT),$(TOPIC))
+
+.PHONY: k8s-kafka-consume-without-gateway
+k8s-kafka-consume-without-gateway: ## Consume TOPIC (default telemetry.raw) from the Kafka broker, bypassing the gateway
+	@echo "consuming $(KAFKA_TOPIC) from the broker directly (no gateway: no filters, no RBAC)" >&2
+	@$(KC_EXEC) deploy/kawa-tools -- $(KAFKA_CONSUME)
 
 .PHONY: k8s-down
 k8s-down: ## Remove the demo from minikube
