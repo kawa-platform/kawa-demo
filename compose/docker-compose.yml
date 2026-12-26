@@ -164,7 +164,7 @@ services:
     command: ["-c", "/demo/scripts/gateway-init.sh && /demo/scripts/governance.sh"]
 
   # The spacecraft (client spacecraft): streams JSON telemetry to telemetry.raw and receives the
-  # commands uplinked to commands.uplink (make commands follows it).
+  # commands uplinked to commands.uplink (make spacecraft-consume-commands follows it).
   spacecraft:
     <<: *demo-tool
     image: ${KAFKA_TOOLS_IMAGE}:${KAFKA_VERSION}
@@ -174,7 +174,7 @@ services:
     command: ["/bin/sh", "/demo/scripts/spacecraft.sh"]
     restart: unless-stopped
 
-  # On-demand tools (make consume / send / topic / avro / governance / token).
+  # On-demand tools for the client, avro and admin make commands. Make runs them with --no-deps.
   tools:
     <<: *demo-tool
     image: ${KAFKA_TOOLS_IMAGE}:${KAFKA_VERSION}

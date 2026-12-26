@@ -26,7 +26,7 @@ gateway:
   config:
     # Two listeners. The internal one (the Service's port) advertises the Service's DNS name, which the tool
     # pods use. The external one, on 9093 in the pod, advertises localhost:9092 for clients on this machine:
-    # make k8s-gateway-forward forwards local 9092 to it.
+    # make k8s-forward-kafka forwards local 9092 to it.
     listeners:
       - name: internal
         host: 0.0.0.0
@@ -55,7 +55,7 @@ gateway:
       enabled: true
       host: 0.0.0.0
       port: 8080
-      # Where the browser reaches the admin API (k8s: through make k8s-forward). OAuth names it
+      # Where the browser reaches the admin API (k8s: through make k8s-forward-web). OAuth names it
       # as the token issuer, and the gateway refuses to start with oauth on a wildcard bind address.
       publicUrl: http://localhost:8080
       # Login: admin@kawa / admin through kawa studio. Tokens are signed with the chart's generated
