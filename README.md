@@ -331,13 +331,15 @@ bursts, an `audit.events` hub, transactional pipelines and enrichers, Kafka Stre
 applications, virtual topics, topics nobody reads or writes, and an unidentified `rdkafka` client. The company is
 described in [`flows/scenario.yaml`](flows/scenario.yaml); [`flows/simulator`](flows/simulator) runs it.
 
-The data flows module is not released yet, so build the gateway (and Studio) from source:
+Start the demo, then add the scenario:
 
 ```bash
-make flows-up GATEWAY_VERSION=local STUDIO_VERSION=local
+make compose-up
+make flows-up
 ```
 
-This starts mission control as well. `flows-init` creates the scenario's topics, clients, roles, groups and virtual
+`make flows-up` starts only the scenario's two services and never starts or recreates the rest of the demo. It stops
+with a hint if the gateway is not running and healthy, or has no listener on 9093 (one started from another checkout). `flows-init` creates the scenario's topics, clients, roles, groups and virtual
 topics and switches the module on; `flows-simulator` then runs the applications. It also adds the governance
 exemption `flows-scenario`, so mission control's naming rules do not apply to the scenario's teams and topics.
 
@@ -347,7 +349,7 @@ exemption `flows-scenario`, so mission control's naming rules do not apply to th
 | `REPLICAS` | simulator containers that split the application instances, so applications run on several hosts (default `1`) |
 
 `make flows-logs` follows the simulator, `make flows-chaos` keeps stopping and restarting a replica, and
-`make flows-down` stops the scenario. Its topics and grants stay until `make compose-down`, which you also need
+`make flows-down` stops and removes the scenario's two services, leaving the rest of the demo running. Its topics and grants stay until `make compose-down`, which you also need
 before switching to a smaller `SCALE`.
 
 ## Metrics
