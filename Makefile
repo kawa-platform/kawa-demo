@@ -125,13 +125,16 @@ compose-gateway-logs: ## Follow the gateway's logs
 	$(COMPOSE) logs -f gateway
 
 .PHONY: flows-up
-flows-up: $(LOCAL_BUILDS) ## Start the demo plus the data flows scenario; SCALE=small|large|huge (large), REPLICAS=n (1)
-	$(COMPOSE) --profile flows up -d --build --scale flows-simulator=$(REPLICAS)
-	@[ "$$($(COMPOSE) --profile flows ps -a flows-init --format '{{.ExitCode}}')" = 0 ] || { $(COMPOSE) --profile flows logs flows-init; echo "💥 flows-init failed"; exit 1; }
+flows-up: ## Start only the data flows clients on a running demo (make compose-up first); SCALE=small|large|huge (large), REPLICAS=n (1)
+	@id=$$($(COMPOSE) ps -q gateway); [ -n "$$id" ] && [ "$$(docker inspect -f '{{.State.Health.Status}}' $$id)" = healthy ] || { echo "💥 the gateway is not running and healthy: run make compose-up first"; exit 1; }
+	@docker exec $$($(COMPOSE) ps -q gateway) nc -w 2 gateway 9093 </dev/null || { echo "💥 the running gateway has no data flows listener: run make compose-up from this checkout"; exit 1; }
+	$(COMPOSE) --profile flows up -d --no-deps --build flows-init
+	@[ "$$(docker wait $$($(COMPOSE) --profile flows ps -a -q flows-init))" = 0 ] || { $(COMPOSE) --profile flows logs flows-init; echo "💥 flows-init failed"; exit 1; }
+	$(COMPOSE) --profile flows up -d --no-deps --scale flows-simulator=$(REPLICAS) flows-simulator
 	@echo "  🌐 data flows ($(SCALE), $(REPLICAS) replica(s)) in kawa studio: http://localhost:5173/admin/   |   make flows-logs"
 
 .PHONY: flows-down
-flows-down: ## Stop the data flows scenario; its topics, clients and grants stay until compose-down
+flows-down: ## Stop and remove only the data flows clients; the demo keeps running, topics and grants stay until compose-down
 	$(COMPOSE) --profile flows rm --stop --force flows-simulator flows-init
 
 .PHONY: flows-logs
