@@ -323,6 +323,33 @@ make k8s-ps
 minikube delete -p kawa-demo
 ```
 
+## Data flows at scale
+
+A second, much larger story for the gateway's data flows graph: an online shop with eleven teams, each a SASL
+client of its own, whose applications produce and consume through the gateway. It has hot and trickle topics with
+bursts, an `audit.events` hub, transactional pipelines and enrichers, Kafka Streams and Kafka Connect shaped
+applications, virtual topics, topics nobody reads or writes, and an unidentified `rdkafka` client. The company is
+described in [`flows/scenario.yaml`](flows/scenario.yaml); [`flows/simulator`](flows/simulator) runs it.
+
+The data flows module is not released yet, so build the gateway (and Studio) from source:
+
+```bash
+make flows-up GATEWAY_VERSION=local STUDIO_VERSION=local
+```
+
+This starts mission control as well. `flows-init` creates the scenario's topics, clients, roles, groups and virtual
+topics and switches the module on; `flows-simulator` then runs the applications. It also adds the governance
+exemption `flows-scenario`, so mission control's naming rules do not apply to the scenario's teams and topics.
+
+| Parameter  | Values                                                                                                  |
+|------------|---------------------------------------------------------------------------------------------------------|
+| `SCALE`    | `small` (30 topics, the core applications), `large` (default, about 100), `huge` (about 500: the shop once per region) |
+| `REPLICAS` | simulator containers that split the application instances, so applications run on several hosts (default `1`) |
+
+`make flows-logs` follows the simulator, `make flows-chaos` keeps stopping and restarting a replica, and
+`make flows-down` stops the scenario. Its topics and grants stay until `make compose-down`, which you also need
+before switching to a smaller `SCALE`.
+
 ## Metrics
 
 The gateway serves Prometheus metrics on a port of its own, 9404 (`metrics.port` in the gateway config), so
@@ -373,6 +400,7 @@ stays empty on a gateway without `kawa_request_gateway_duration_seconds`.
 | `compose/`                  | `docker-compose.yml`                                                                                                                  |
 | `k8s/`                      | Kafka, schema registry and demo workloads; mission control as operator resources; the governance job; chart values; up/down/forward scripts |
 | `scripts/`                  | `token.sh` (headless admin login), `gateway-init.sh`, `alerts-v2.sh`, `governance.sh`, the telemetry and state vector producers, and the Kafka client scripts |
+| `flows/`                    | The data flows scenario and the simulator that runs it                                                                                |
 | `clients/`                  | SASL client configs for spacecraft, director, systems and navigator                                                                            |
 | `schemas/state-vector.avsc` | Avro schema of the state vectors                                                                                                      |
 

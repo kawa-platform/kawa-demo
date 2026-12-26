@@ -9,6 +9,9 @@
 #   http://localhost:9404/metrics the gateway's Prometheus metrics
 #   localhost:19092               the Kafka broker itself, for inspection only
 #
+# With the profile flows (make flows-up) also a simulated company producing and consuming through the
+# gateway on gateway:9093 (flows/).
+#
 # With the profile metrics (make compose-up METRICS=1; METRICS=0, the default, leaves it out) also:
 #   http://localhost:3000         Grafana, with the kawa gateway dashboard (anonymous Viewer; admin / admin to edit)
 #   http://localhost:9090         Prometheus
@@ -172,6 +175,45 @@ services:
       gateway-init:
         condition: service_completed_successfully
     command: ["/bin/sh", "/demo/scripts/spacecraft.sh"]
+    restart: unless-stopped
+
+  # The data flows scenario (profile flows, make flows-up): flows-init creates its topics, clients, grants and
+  # virtual topics and switches the data-flows module on; flows-simulator runs its applications. Each replica
+  # needs an address of its own, so it connects to gateway:9093 instead of sharing the gateway's network.
+  flows-init:
+    image: kawa-demo-flows:local
+    build: ../flows/simulator
+    profiles: [flows]
+    command: ["init"]
+    environment:
+      SCENARIO: /scenario.yaml
+      SCALE: ${SCALE:-large}
+      ADMIN_URL: http://gateway:8080
+      STUDIO_URL: http://localhost:5173
+      KAWA_ADMIN_PASSWORD: ${KAWA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ../flows/scenario.yaml:/scenario.yaml:ro
+    depends_on:
+      gateway-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  flows-simulator:
+    image: kawa-demo-flows:local
+    pull_policy: never
+    profiles: [flows]
+    command: ["run"]
+    environment:
+      SCENARIO: /scenario.yaml
+      SCALE: ${SCALE:-large}
+      REPLICAS: ${REPLICAS:-1}
+      BOOTSTRAP: gateway:9093
+    volumes:
+      - ../flows/scenario.yaml:/scenario.yaml:ro
+    depends_on:
+      flows-init:
+        condition: service_completed_successfully
+    mem_limit: ${FLOWS_MEMORY:-768m}
     restart: unless-stopped
 
   # On-demand tools for the client, avro and admin make commands. Make runs them with --no-deps.
