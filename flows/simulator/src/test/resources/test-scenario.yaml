@@ -1,0 +1,60 @@
+teams: [orders, payments, platform]
+regions: [eu, us]
+topics:
+  - {name: orders.order.created}
+  - {name: orders.order.enriched}
+  - {name: payments.payment.authorized}
+  - {name: ledger.entry.booked}
+  - {name: order-totals-repartition}
+  - {name: audit.events}
+  - {name: _schemas, system: true}
+applications:
+  - name: order-service
+    team: orders
+    kind: plain
+    core: true
+    instances: 3
+    writes:
+      - {topic: orders.order.created, rate: 50, size: 512, burst: {every: 60, seconds: 10, factor: 5}}
+      - {topic: audit.events, rate: 1, size: 128}
+  - name: ledger
+    team: payments
+    kind: transactional
+    core: true
+    instances: 2
+    reads: [{topic: payments.payment.authorized, group: ledger}]
+    writes: [{topic: ledger.entry.booked, rate: 5, size: 256}]
+  - name: order-enricher
+    team: orders
+    kind: enricher
+    reads: [{topic: orders.order.created, group: order-enricher}]
+    writes: [{topic: orders.order.enriched, rate: 50, size: 768}]
+  - name: order-totals
+    team: orders
+    kind: streams
+    instances: 2
+    reads:
+      - {topic: orders.order.created}
+      - {topic: order-totals-repartition}
+    writes: [{topic: order-totals-repartition, rate: 50, size: 128}]
+  - name: payments-cdc
+    team: payments
+    kind: connect-source
+    instances: 3
+    writes: [{topic: payments.payment.authorized, rate: 10, size: 400}]
+  - name: audit-archive
+    team: platform
+    kind: connect-sink
+    instances: 2
+    reads: [{topic: audit.events}]
+  - name: legacy-export
+    team: platform
+    kind: unidentified
+    reads: [{topic: orders.order.created}]
+  - name: fraud-check
+    team: payments
+    kind: plain
+    defaultClientId: true
+    reads: [{topic: orders.eu.created, group: fraud-check}]
+    virtualTopics:
+      - {name: orders.eu.created, topic: orders.order.created, filter: 'value.region == "eu"'}

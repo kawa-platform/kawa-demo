@@ -22,6 +22,12 @@ NAME ?=
 PARTITIONS ?= 3
 CONFIGS ?=
 
+# The data flows scenario (make flows-up). huge has five times the clients, so it needs more memory.
+SCALE ?= large
+REPLICAS ?= 1
+FLOWS_MEMORY ?= $(if $(filter huge,$(SCALE)),2g,768m)
+export SCALE REPLICAS FLOWS_MEMORY
+
 # Every tool run uses the running gateway: --no-deps, so it never starts or recreates it.
 COMPOSE_RUN = $(COMPOSE) run --rm --no-deps
 
@@ -108,7 +114,7 @@ compose-up: $(LOCAL_BUILDS) ## Start mission control on compose (Kafka, schema r
 
 .PHONY: compose-down
 compose-down: ## Stop the compose demo and delete its data
-	$(COMPOSE) --profile tools --profile metrics down -v --remove-orphans
+	$(COMPOSE) --profile tools --profile metrics --profile flows down -v --remove-orphans
 
 .PHONY: compose-ps
 compose-ps: ## Show the compose demo's containers and their images
@@ -117,6 +123,24 @@ compose-ps: ## Show the compose demo's containers and their images
 .PHONY: compose-gateway-logs
 compose-gateway-logs: ## Follow the gateway's logs
 	$(COMPOSE) logs -f gateway
+
+.PHONY: flows-up
+flows-up: $(LOCAL_BUILDS) ## Start the demo plus the data flows scenario; SCALE=small|large|huge (large), REPLICAS=n (1)
+	$(COMPOSE) --profile flows up -d --build --scale flows-simulator=$(REPLICAS)
+	@[ "$$($(COMPOSE) --profile flows ps -a flows-init --format '{{.ExitCode}}')" = 0 ] || { $(COMPOSE) --profile flows logs flows-init; echo "💥 flows-init failed"; exit 1; }
+	@echo "  🌐 data flows ($(SCALE), $(REPLICAS) replica(s)) in kawa studio: http://localhost:5173/admin/   |   make flows-logs"
+
+.PHONY: flows-down
+flows-down: ## Stop the data flows scenario; its topics, clients and grants stay until compose-down
+	$(COMPOSE) --profile flows rm --stop --force flows-simulator flows-init
+
+.PHONY: flows-logs
+flows-logs: ## Follow the data flows simulator's logs
+	$(COMPOSE) --profile flows logs -f flows-init flows-simulator
+
+.PHONY: flows-chaos
+flows-chaos: ## Every INTERVAL seconds (120) stop one simulator replica for DOWNTIME seconds (60), until Ctrl-C
+	@COMPOSE="$(COMPOSE) --profile flows" scripts/flows-chaos.sh
 
 .PHONY: admin-token
 admin-token: ## Print an admin API access token for admin@kawa (export KAWA_TOKEN=$(make -s admin-token))
