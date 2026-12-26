@@ -7,8 +7,8 @@
 #                   navigation.artemis -> navigation.raw   Avro decoded via the schema registry,
 #                                                          value.craft == "artemis-3", served as JSON
 #                                                          without craft, groundStation as station
-#   SASL clients    spacecraft  the flight computer: streams telemetry and state vectors, and
-#                               receives the uplinked commands
+#   SASL clients    spacecraft  the flight computer: streams telemetry, sends state vectors on
+#                               demand, receives the uplinked commands
 #                   director    the flight director: sees everything, uplinks commands, opens topics
 #                   systems     the systems engineer: telemetry alerts only
 #                   navigator   the navigation officer: Artemis state vectors only

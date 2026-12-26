@@ -6,10 +6,11 @@
 #
 #   ADMIN_URL=http://localhost:8080 scripts/governance.sh
 #
-# Afterwards, as director:  make topic NAME=comms.loop-a                                  -> created
-#                         make topic NAME=Houston                                       -> naming
-#                         make topic NAME=payload.big PARTITIONS=5                      -> sizing
-#                         make topic NAME=commands.abort CONFIGS=retention.ms=60000     -> retention
+# Afterwards, as director:
+#   make director-create-topic NAME=comms.loop-a                                  -> created
+#   make director-create-topic NAME=Houston                                       -> naming
+#   make director-create-topic NAME=payload.big PARTITIONS=5                      -> sizing
+#   make director-create-topic NAME=commands.abort CONFIGS=retention.ms=60000     -> retention
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 

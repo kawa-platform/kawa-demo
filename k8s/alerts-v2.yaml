@@ -3,8 +3,8 @@
 # change to the gateway, and a running consumer gets the new shape from its next fetch.
 # The compose demo makes the same change with scripts/alerts-v2.sh.
 #
-#   make k8s-alerts-v2    applies it (kubectl patch --type merge)
-#   make k8s-alerts-v1    re-applies k8s/mission-control.yaml, which restores the original steps
+#   make k8s-gateway-change-alerts     applies it (kubectl patch --type merge)
+#   make k8s-gateway-restore-alerts    re-applies k8s/mission-control.yaml, which restores the original steps
 spec:
   transformations:
     - type: cel

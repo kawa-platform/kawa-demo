@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 640" width="1040" height="640" role="img" aria-labelledby="title desc">
   <title id="title">kawa-demo: mission control</title>
-  <desc id="desc">The spacecraft streams telemetry and Avro state vectors through kawa gateway. The gateway serves filtered and transformed virtual topics to the systems and navigator consoles, lets only the flight director uplink commands, and is managed from kawa studio through the admin API. Kafka and a schema registry sit behind the gateway.</desc>
+  <desc id="desc">The spacecraft streams telemetry through kawa gateway and sends Avro state vectors through it on demand. The gateway serves filtered and transformed virtual topics to the systems and navigator consoles, lets only the flight director uplink commands, and is managed from kawa studio through the admin API. Kafka and a schema registry sit behind the gateway.</desc>
   <style>
     /* kawa-design tokens (tokens.css): dark by default, like kawa studio; light follows the viewer's theme. */
     svg {
@@ -95,9 +95,9 @@
   <text class="h" x="98" y="206">spacecraft</text>
   <rect class="pill" x="98" y="213" width="114" height="18" rx="6"/>
   <text class="pill-t" x="105" y="226">flight computer</text>
-  <text class="sec" x="50" y="260">STREAMS</text>
+  <text class="sec" x="50" y="260">SENDS</text>
   <text class="d" x="50" y="282">JSON telemetry, 1 per second</text>
-  <text class="d" x="50" y="302">Avro state vectors</text>
+  <text class="d" x="50" y="302">Avro state vectors, on demand</text>
   <text class="sec" x="50" y="324">RECEIVES</text>
   <text class="d" x="122" y="324">uplinked commands</text>
 
@@ -118,7 +118,7 @@
 
   <!-- row 1: telemetry -->
   <rect class="row" x="304" y="172" width="444" height="76" rx="10"/>
-  <text class="sec" x="320" y="196">PHYSICAL</text>
+  <text class="sec" x="320" y="196">PHYSICAL · JSON</text>
   <text class="mono" x="320" y="220">telemetry.raw</text>
   <path class="flow-v" d="M440,210 H516" marker-end="url(#av)"/>
   <circle class="knob" cx="476" cy="210" r="11"/>
