@@ -17,6 +17,7 @@ COMPOSE := docker compose -f compose/docker-compose.yml --env-file versions.env
 MAX ?=
 GROUP ?=
 MAX_WAIT ?= 30
+DURATION ?= 60
 NAME ?=
 PARTITIONS ?= 3
 CONFIGS ?=
@@ -29,6 +30,9 @@ consume = $(COMPOSE_RUN) -e CLIENT=$(1) -e TOPIC=$(2) -e MAX=$(MAX) -e MAX_WAIT=
 produce = $(COMPOSE_RUN) -e CLIENT=$(1) -e TOPIC=$(2) tools /bin/sh /demo/scripts/send.sh
 k8s-consume = $(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(1) TOPIC=$(2) MAX=$(MAX) MAX_WAIT=$(MAX_WAIT) GROUP=$(or $(GROUP),$(3)) /bin/sh /demo/scripts/consume.sh
 k8s-produce = $(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(1) TOPIC=$(2) /bin/sh /demo/scripts/send.sh
+
+# Lots of telemetry for DURATION seconds, next to the spacecraft's steady one per second. timeout exits 124 when time is up.
+BURST = timeout $(DURATION) sh /demo/scripts/produce-telemetry.sh
 
 # $(call require-client-topic,EXAMPLE): stops the client-... targets, also under make -n.
 require-client-topic = $(if $(and $(CLIENT),$(TOPIC)),,$(error $@: missing $(strip $(if $(CLIENT),,CLIENT) $(if $(TOPIC),,TOPIC)), e.g. make $@ $(1)))
@@ -138,6 +142,11 @@ gateway-restore-alerts: ## Restore the original telemetry.alerts transformations
 spacecraft-produce-navigation: ## spacecraft produces Avro state vectors to navigation.raw
 	@$(COMPOSE_RUN) -e CLIENT=spacecraft -e TOPIC=navigation.raw avro /demo/scripts/produce-state-vectors.sh
 
+.PHONY: spacecraft-produce-telemetry-burst
+spacecraft-produce-telemetry-burst: ## spacecraft produces lots of telemetry to telemetry.raw for DURATION seconds (default 60)
+	@$(COMPOSE_RUN) -T -e INTERVAL=0.005 tools $(BURST) || [ $$? = 124 ]
+	@echo "burst done"
+
 .PHONY: navigator-consume-artemis-navigation
 navigator-consume-artemis-navigation: ## navigator consumes navigation.artemis (served as JSON); MAX=n to stop after n
 	@$(call consume,navigator,navigation.artemis,navigator.trajectory)
@@ -220,6 +229,11 @@ k8s-gateway-restore-alerts: ## Restore the original telemetry.alerts transformat
 .PHONY: k8s-spacecraft-produce-navigation
 k8s-spacecraft-produce-navigation: ## spacecraft produces Avro state vectors to navigation.raw
 	@$(KC) exec deploy/kawa-avro-tools -- env CLIENT=spacecraft TOPIC=navigation.raw /demo/scripts/produce-state-vectors.sh
+
+.PHONY: k8s-spacecraft-produce-telemetry-burst
+k8s-spacecraft-produce-telemetry-burst: ## spacecraft produces lots of telemetry to telemetry.raw for DURATION seconds (default 60)
+	@$(KC) exec deploy/kawa-tools -- env INTERVAL=0.005 $(BURST) || [ $$? = 124 ]
+	@echo "burst done"
 
 .PHONY: k8s-navigator-consume-artemis-navigation
 k8s-navigator-consume-artemis-navigation: ## navigator consumes navigation.artemis (served as JSON); MAX=n

@@ -80,6 +80,7 @@ named after a client always runs as that client, on the topic its name says:
 | Target | Who does what | Parameters (default) |
 |---|---|---|
 | `make spacecraft-produce-navigation` | `spacecraft` produces Avro state vectors to `navigation.raw` | |
+| `make spacecraft-produce-telemetry-burst` | `spacecraft` produces lots of telemetry to `telemetry.raw`, on top of its steady one reading per second | `DURATION` (`60` seconds) |
 | `make navigator-consume-artemis-navigation` | `navigator` consumes `navigation.artemis` (served as JSON) | `GROUP` (`navigator.trajectory`), `MAX`, `MAX_WAIT` |
 | `make systems-consume-alerts` | `systems` consumes `telemetry.alerts` | `GROUP` (`systems.console`), `MAX`, `MAX_WAIT` |
 | `make director-produce-command` | `director` produces a command to `commands.uplink` | |
@@ -342,21 +343,24 @@ Grafana opens on the **kawa gateway** dashboard, which Prometheus feeds every 5 
 
 - **Requests per second** by Kafka api and result (`routed`, `forwarded`, `short-circuited`, `answered-locally`, `rejected-unauthenticated`).
 - **Error responses per second** by api. It stays at 0 until a request fails, e.g. a client with a wrong password.
-- **p99 latency per api.**
+- **p99 latency added by kawa per api**: the total without the network and Kafka, so a slow broker does not raise it.
+- **p99 total latency per api**, including the time Kafka takes. Fetch sits around 0.5 s when a consumer waits for new records.
 - **Active connections** from clients and to brokers.
 - **Bytes per second** in and out.
 - **JVM heap** used against its maximum.
 
 The spacecraft streams telemetry from the start, so the panels fill by themselves. Generate more traffic with
 the [client commands](#the-client-commands), e.g. `make systems-consume-alerts`, `make director-produce-command`
-or `make spacecraft-produce-navigation`. The Prometheus and Grafana config is in [`metrics/`](metrics), shared
-by both setups. `make compose-down` and `make k8s-down` remove the metrics stack too.
+or `make spacecraft-produce-navigation`. For a clear peak in the dashboard, run
+`make spacecraft-produce-telemetry-burst` (`DURATION` seconds, 60 by default). The Prometheus and Grafana config
+is in [`metrics/`](metrics), shared by both setups. `make compose-down` and `make k8s-down` remove the metrics stack too.
 
 `metrics.port` is always in the gateway config, so the demo needs a gateway that knows it, even with metrics off.
 The pinned version does not: until a release does, run with `GATEWAY_VERSION=local` (set `GATEWAY_SRC` if your
 checkout is not `../kawa-gateway`). On minikube, Prometheus also needs the Service's `metrics` port: that chart
 change is merged to kawa-charts `main` but not released, so use `KAWA_CHART=../kawa-charts/charts/kawa`, e.g.
-`make k8s-up METRICS=1 GATEWAY_VERSION=local KAWA_CHART=../kawa-charts/charts/kawa`.
+`make k8s-up METRICS=1 GATEWAY_VERSION=local KAWA_CHART=../kawa-charts/charts/kawa`. The "added by kawa" panel
+stays empty on a gateway without `kawa_request_gateway_duration_seconds`.
 
 ## Layout
 
