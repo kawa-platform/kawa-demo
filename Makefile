@@ -16,6 +16,7 @@ COMPOSE := docker compose -f compose/docker-compose.yml --env-file versions.env
 
 MAX ?=
 GROUP ?=
+PROTOCOL ?= classic
 MAX_WAIT ?= 30
 DURATION ?= 60
 NAME ?=
@@ -32,9 +33,9 @@ export SCALE REPLICAS FLOWS_MEMORY
 COMPOSE_RUN = $(COMPOSE) run --rm --no-deps
 
 # $(call consume,CLIENT,TOPIC[,default GROUP]) and $(call produce,CLIENT,TOPIC), through the gateway.
-consume = $(COMPOSE_RUN) -e CLIENT=$(1) -e TOPIC=$(2) -e MAX=$(MAX) -e MAX_WAIT=$(MAX_WAIT) -e GROUP=$(or $(GROUP),$(3)) tools /bin/sh /demo/scripts/consume.sh
+consume = $(COMPOSE_RUN) -e CLIENT=$(1) -e TOPIC=$(2) -e MAX=$(MAX) -e MAX_WAIT=$(MAX_WAIT) -e GROUP=$(or $(GROUP),$(3)) -e PROTOCOL=$(PROTOCOL) tools /bin/sh /demo/scripts/consume.sh
 produce = $(COMPOSE_RUN) -e CLIENT=$(1) -e TOPIC=$(2) tools /bin/sh /demo/scripts/send.sh
-k8s-consume = $(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(1) TOPIC=$(2) MAX=$(MAX) MAX_WAIT=$(MAX_WAIT) GROUP=$(or $(GROUP),$(3)) /bin/sh /demo/scripts/consume.sh
+k8s-consume = $(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(1) TOPIC=$(2) MAX=$(MAX) MAX_WAIT=$(MAX_WAIT) GROUP=$(or $(GROUP),$(3)) PROTOCOL=$(PROTOCOL) /bin/sh /demo/scripts/consume.sh
 k8s-produce = $(KC_EXEC) deploy/kawa-tools -- env CLIENT=$(1) TOPIC=$(2) /bin/sh /demo/scripts/send.sh
 
 # Lots of telemetry for DURATION seconds, next to the spacecraft's steady one per second. timeout exits 124 when time is up.
@@ -47,6 +48,9 @@ require-client-topic = $(if $(and $(CLIENT),$(TOPIC)),,$(error $@: missing $(str
 KAFKA_TOPIC = $(or $(TOPIC),telemetry.raw)
 KAFKA_CONSUME = /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic $(KAFKA_TOPIC) \
 	--from-beginning --property print.timestamp=true $(if $(MAX),--max-messages $(MAX) --timeout-ms 15000)
+
+# The consumer groups kafka-groups lists, or with GROUP the members and assignment of one group.
+GROUPS_CMD = $(if $(GROUP),/opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group $(GROUP) --members --verbose,/opt/kafka/bin/kafka-groups.sh --bootstrap-server kafka:9092 --list)
 
 KAWA_IMAGES = $(GATEWAY_IMAGE):$(GATEWAY_VERSION) $(STUDIO_IMAGE):$(STUDIO_VERSION)
 # Components whose version is `local`: built from *_SRC before compose-up / k8s-up.
@@ -175,11 +179,11 @@ spacecraft-produce-telemetry-burst: ## spacecraft produces lots of telemetry to 
 	@echo "burst done"
 
 .PHONY: navigator-consume-artemis-navigation
-navigator-consume-artemis-navigation: ## navigator consumes navigation.artemis (served as JSON); MAX=n to stop after n
+navigator-consume-artemis-navigation: ## navigator consumes navigation.artemis (served as JSON); MAX=n to stop after n, PROTOCOL=classic|consumer
 	@$(call consume,navigator,navigation.artemis,navigator.trajectory)
 
 .PHONY: systems-consume-alerts
-systems-consume-alerts: ## systems consumes telemetry.alerts; MAX=n to stop after n
+systems-consume-alerts: ## systems consumes telemetry.alerts; MAX=n to stop after n, PROTOCOL=classic|consumer
 	@$(call consume,systems,telemetry.alerts)
 
 .PHONY: director-produce-command
@@ -198,8 +202,12 @@ director-create-topic: ## director creates topic NAME (PARTITIONS=3, CONFIGS=k=v
 topics: ## List the topics the gateway advertises to CLIENT (default director)
 	@$(COMPOSE_RUN) -e CLIENT=$(or $(CLIENT),director) tools /bin/sh /demo/scripts/list-topics.sh
 
+.PHONY: groups
+groups: ## List the consumer groups with their type and protocol; GROUP=g shows its members and assignment
+	@$(COMPOSE_RUN) tools $(GROUPS_CMD)
+
 .PHONY: client-consume-topic
-client-consume-topic: ## CLIENT consumes TOPIC through the gateway (both required); MAX=n, GROUP=g
+client-consume-topic: ## CLIENT consumes TOPIC through the gateway (both required); MAX=n, GROUP=g, PROTOCOL=classic|consumer
 	$(call require-client-topic,CLIENT=systems TOPIC=telemetry.alerts)
 	@$(call consume,$(CLIENT),$(TOPIC))
 
@@ -263,11 +271,11 @@ k8s-spacecraft-produce-telemetry-burst: ## spacecraft produces lots of telemetry
 	@echo "burst done"
 
 .PHONY: k8s-navigator-consume-artemis-navigation
-k8s-navigator-consume-artemis-navigation: ## navigator consumes navigation.artemis (served as JSON); MAX=n
+k8s-navigator-consume-artemis-navigation: ## navigator consumes navigation.artemis (served as JSON); MAX=n, PROTOCOL=classic|consumer
 	@$(call k8s-consume,navigator,navigation.artemis,navigator.trajectory)
 
 .PHONY: k8s-systems-consume-alerts
-k8s-systems-consume-alerts: ## systems consumes telemetry.alerts; MAX=n to stop after n
+k8s-systems-consume-alerts: ## systems consumes telemetry.alerts; MAX=n to stop after n, PROTOCOL=classic|consumer
 	@$(call k8s-consume,systems,telemetry.alerts)
 
 .PHONY: k8s-director-produce-command
@@ -283,7 +291,7 @@ k8s-director-create-topic: ## director creates topic NAME through the gateway, s
 	@$(KC_EXEC) deploy/kawa-tools -- env CLIENT=director NAME=$(NAME) PARTITIONS=$(PARTITIONS) CONFIGS=$(CONFIGS) /bin/sh /demo/scripts/create-topic.sh
 
 .PHONY: k8s-client-consume-topic
-k8s-client-consume-topic: ## CLIENT consumes TOPIC through the gateway (both required); MAX=n, GROUP=g
+k8s-client-consume-topic: ## CLIENT consumes TOPIC through the gateway (both required); MAX=n, GROUP=g, PROTOCOL=classic|consumer
 	$(call require-client-topic,CLIENT=systems TOPIC=telemetry.alerts)
 	@$(call k8s-consume,$(CLIENT),$(TOPIC))
 
@@ -296,6 +304,10 @@ k8s-client-produce-command: ## CLIENT produces a command to TOPIC through the ga
 k8s-kafka-consume-without-gateway: ## Consume TOPIC (default telemetry.raw) from the Kafka broker, bypassing the gateway
 	@echo "consuming $(KAFKA_TOPIC) from the broker directly (no gateway: no filters, no RBAC)" >&2
 	@$(KC_EXEC) deploy/kawa-tools -- $(KAFKA_CONSUME)
+
+.PHONY: k8s-groups
+k8s-groups: ## List the consumer groups with their type and protocol; GROUP=g shows its members and assignment
+	@$(KC_EXEC) deploy/kawa-tools -- $(GROUPS_CMD)
 
 .PHONY: k8s-down
 k8s-down: ## Remove the demo from minikube
