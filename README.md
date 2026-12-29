@@ -81,18 +81,22 @@ named after a client always runs as that client, on the topic its name says:
 |---|---|---|
 | `make spacecraft-produce-navigation` | `spacecraft` produces Avro state vectors to `navigation.raw` | |
 | `make spacecraft-produce-telemetry-burst` | `spacecraft` produces lots of telemetry to `telemetry.raw`, on top of its steady one reading per second | `DURATION` (`60` seconds) |
-| `make navigator-consume-artemis-navigation` | `navigator` consumes `navigation.artemis` (served as JSON) | `GROUP` (`navigator.trajectory`), `MAX`, `MAX_WAIT` |
-| `make systems-consume-alerts` | `systems` consumes `telemetry.alerts` | `GROUP` (`systems.console`), `MAX`, `MAX_WAIT` |
+| `make navigator-consume-artemis-navigation` | `navigator` consumes `navigation.artemis` (served as JSON) | `GROUP` (`navigator.trajectory`), `MAX`, `MAX_WAIT`, `PROTOCOL` (`classic`) |
+| `make systems-consume-alerts` | `systems` consumes `telemetry.alerts` | `GROUP` (`systems.console`), `MAX`, `MAX_WAIT`, `PROTOCOL` (`classic`) |
 | `make director-produce-command` | `director` produces a command to `commands.uplink` | |
 | `make spacecraft-consume-commands` | follow what `spacecraft` consumes from `commands.uplink` | |
 | `make director-create-topic` | `director` creates a topic, so governance applies | `NAME`, `PARTITIONS` (`3`), `CONFIGS` (`key=value,...`) |
 | `make topics` | list the topics the gateway advertises to a client | `CLIENT` (`director`) |
-| `make client-consume-topic` | any client consumes any topic through the gateway | `CLIENT` and `TOPIC` (required), `GROUP` (`<client>.console`), `MAX`, `MAX_WAIT` |
+| `make groups` | list the consumer groups on the broker, with their type and protocol; with `GROUP`, the members and partitions of one group | `GROUP` (all groups) |
+| `make client-consume-topic` | any client consumes any topic through the gateway | `CLIENT` and `TOPIC` (required), `GROUP` (`<client>.console`), `MAX`, `MAX_WAIT`, `PROTOCOL` (`classic`) |
 | `make client-produce-command` | any client produces a command to any topic through the gateway | `CLIENT` and `TOPIC` (required) |
 | `make kafka-consume-without-gateway` | consume from the broker directly, with no gateway, filters or RBAC | `TOPIC` (`telemetry.raw`), `MAX` |
 | `make gateway-change-alerts` / `make gateway-restore-alerts` | change the `telemetry.alerts` transformations live (more headers, a renamed and a defaulted field) / restore them | |
 
 `MAX` has no limit by default; with `MAX`, a consume also stops after `MAX_WAIT` seconds (`30`).
+`PROTOCOL` picks the consumer group protocol: `classic` (the default) or `consumer` (KIP-848).
+`PROTOCOL=consumer` needs a gateway with [kawa-gateway#222](https://github.com/kawa-platform/kawa-gateway/issues/222)
+(planned for 0.3.0); the gateway pinned in `versions.env` does not have it yet.
 On Compose these commands use the running gateway and never start or recreate it, so run
 `make compose-up` first.
 
@@ -106,6 +110,31 @@ make client-consume-topic CLIENT=navigator TOPIC=telemetry.alerts MAX=1
 
 On minikube the same targets have a `k8s-` prefix and take the same parameters. `make topics` has no
 minikube version.
+
+### Try the consumer group protocol
+
+With a gateway that has [kawa-gateway#222](https://github.com/kawa-platform/kawa-gateway/issues/222), run a consumer
+on the new protocol, check its group, then add a second member to see the partitions rebalance. Stop each consumer
+with Ctrl-C.
+
+1. In one terminal, start `systems` on the new protocol:
+
+   ```bash
+   make systems-consume-alerts PROTOCOL=consumer
+   ```
+
+2. In another terminal, check the group. `make groups` lists it with its type: `Consumer` for the new protocol,
+   `Classic` for the old one. `make groups GROUP=systems.console` shows its members and their partitions of the
+   physical topic `telemetry.raw`, as the broker sees them:
+
+   ```bash
+   make groups
+   make groups GROUP=systems.console
+   ```
+
+3. In a third terminal, start a second `systems` consumer with the same command. Run `make groups GROUP=systems.console`
+   again: the partitions are split between the two members. The second consumer may print nothing, because the
+   spacecraft's records often sit in one partition.
 
 ## Walkthrough (Compose)
 

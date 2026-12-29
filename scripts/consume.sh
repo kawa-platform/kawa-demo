@@ -5,19 +5,32 @@
 #   CLIENT=navigator TOPIC=telemetry.alerts scripts/consume.sh   # denied: navigator has no access
 #
 # The consumer group is <client>.console, which the governance rules accept.
+#
+#   PROTOCOL=consumer scripts/consume.sh   # the KIP-848 group protocol; classic (default) or consumer
+#
+# The consumer group protocol needs a gateway that serves it (kawa-gateway#222).
 set -eu
 BOOTSTRAP="${BOOTSTRAP:-localhost:9092}"
 CLIENT="${CLIENT:-systems}"
 TOPIC="${TOPIC:-telemetry.alerts}"
 GROUP="${GROUP:-$CLIENT.console}"
 MAX="${MAX:-}"
+PROTOCOL="${PROTOCOL:-classic}"
 DEMO_DIR="${DEMO_DIR:-/demo}"
 KAFKA_BIN="${KAFKA_BIN:-/opt/kafka/bin}"
 
+case "$PROTOCOL" in
+    classic | consumer) ;;
+    *)
+        echo "💥 PROTOCOL must be classic or consumer, not '$PROTOCOL'" >&2
+        exit 2
+        ;;
+esac
+
 set -- --bootstrap-server "$BOOTSTRAP" --command-config "$DEMO_DIR/clients/$CLIENT.properties" \
     --topic "$TOPIC" --group "$GROUP" --from-beginning --property print.timestamp=true \
-    --property print.headers=true
-echo "👂 consuming $TOPIC as $CLIENT (group $GROUP)" >&2
+    --property print.headers=true --command-property "group.protocol=$PROTOCOL"
+echo "👂 consuming $TOPIC as $CLIENT (group $GROUP, $PROTOCOL protocol)" >&2
 if [ -z "$MAX" ]; then
     exec "$KAFKA_BIN/kafka-console-consumer.sh" "$@"
 fi
